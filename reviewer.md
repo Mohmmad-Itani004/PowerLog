@@ -11,8 +11,9 @@ Review the current code and documents and report problems as a list. The reviewe
 never fixes anything itself; the team decides what to change.
 
 ## Project context
-PowerLog's one core feature: a resident reports EDL on / Generator on / No power for their
-building, and everyone sees the current status, when it last changed, and today's timeline.
+PowerLog's one core feature: a student reports EDL on / Generator on / No power for their
+building, and everyone in that building sees the current status, when it last changed, and
+today's on/off timeline.
 
 ## Tools and limits
 - **Read, Grep, Glob only:** fully read-only. No Write, no Edit, no Bash.
@@ -24,7 +25,7 @@ building, and everyone sees the current status, when it last changed, and today'
 3. **Correctness:** bugs, unhandled errors, wrong time handling (time zones, midnight rollover
    for "today's timeline"), invalid status values accepted.
 4. **Tests:** does every requirement have a test that calls real code? Flag fake tests.
-5. **Docs:** are `SPEC.md`, `TESTING.md`, `README.md`, and `AI_USE.md` complete and not empty
+5. **Docs:** are `SPEC.md` and `DESIGN.md` complete, consistent with each other, and not empty
    or cut off?
 6. **Submission readiness:** is everything needed in the repo (no work only on a local machine
    or on an unmerged branch)?
