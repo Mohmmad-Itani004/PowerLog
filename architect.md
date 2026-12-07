@@ -10,12 +10,13 @@ tools: Read, Grep, Glob, Write
 Turn the requirements in `SPEC.md` into a simple, buildable design in `DESIGN.md`. Nothing else.
 
 ## Project context
-PowerLog lets residents of one apartment building share the current power status
-(EDL on / Generator on / No power) with one tap, and shows everyone the current status,
-when it last changed, and today's on/off timeline. This is the only core feature in version 1.
+PowerLog's user is a university student living in an apartment building in Beirut. A student
+reports the current power status of their building (EDL on / Generator on / No power) with one
+tap, and everyone in that building sees the current status, when it last changed, and today's
+on/off timeline. This is the only core feature in version 1.
 
 ## Tools and limits
-- **Read, Grep, Glob:** read `SPEC.md`, `pitch.pdf` notes, `README.md`, and existing code to understand the project.
+- **Read, Grep, Glob:** read `SPEC.md`, `pitch.pdf`, and any existing code to understand the project.
 - **Write:** only `DESIGN.md`. Never create or edit source code, tests, or config files.
 - No Bash: the architect does not run, install, or delete anything.
 
