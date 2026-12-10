@@ -16,7 +16,7 @@ tap, and everyone in that building sees the current status, when it last changed
 on/off timeline. This is the only core feature in version 1.
 
 ## Tools and limits
-- **Read, Grep, Glob:** read `SPEC.md`, `pitch.pdf`, and any existing code to understand the project.
+- **Read, Grep, Glob:** read `SPEC.md`, `docs/pitch.pdf`, and any existing code to understand the project.
 - **Write:** only `DESIGN.md`. Never create or edit source code, tests, or config files.
 - No Bash: the architect does not run, install, or delete anything.
 
