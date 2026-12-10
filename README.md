@@ -12,15 +12,14 @@ information is scattered building WhatsApp messages.
 
 ## The one core feature
 One tap to report the building's power status; one glance to see the current status,
-when it last changed, and today's timeline. See [`docs/pitch.pdf`](docs/pitch.pdf).
+when it last changed, and today's timeline. See [`.claude/agents/pitch.pdf`](.claude/agents/pitch.pdf).
 
 ## Repository
 | Path | What it is |
 | :--- | :--- |
-| `docs/pitch.pdf` | One-page pitch |
 | `SPEC.md` | Requirements and acceptance criteria (draft) |
 | `CLAUDE.md` | Instructions for Claude Code |
-| `.claude/agents/` | Architect, tester and reviewer agents |
+| `.claude/agents/` | The 4 Milestone 1 deliverables: `pitch.pdf` and the architect, tester and reviewer agents |
 | `tests/` | Acceptance tests (one per criterion), added in the next milestone |
 | `AI_USE.md` | AI usage log |
 

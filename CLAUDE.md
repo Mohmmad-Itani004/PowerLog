@@ -10,9 +10,8 @@ everyone in that building sees the current status, when it last changed, and
 today's timeline.
 
 - `SPEC.md`: the requirements (R1-R5) and acceptance criteria (A1-A8). Source of truth.
-- `docs/pitch.pdf`: the one-page pitch (problem, user, core feature, 10 users).
-- `.claude/agents/`: architect (writes DESIGN.md), tester (runs tests, read-only),
-  reviewer (read-only review).
+- `.claude/agents/`: the one-page pitch (`pitch.pdf`) and the three agents: architect
+  (writes DESIGN.md), tester (runs tests, read-only), reviewer (read-only review).
 - `AI_USE.md`: log of AI use, required by the course.
 
 ## Stack (planned)
