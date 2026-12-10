@@ -5,14 +5,14 @@ their building's current power status and see it at a glance.
 **One core feature:** one tap to report the status, one glance to see it.
 
 Status values: `EDL` (state electricity on), `GENERATOR` (generator on), `NONE` (no power).
-All times are shown in Beirut time.
+All times are Beirut time and returned as ISO 8601 with offset (e.g. 2026-12-10T08:00:00+02:00).
 
 ## Requirements
 
 R1  POST /buildings/{building_id}/reports stores {status}. Returns 201 and the report
     with an id (1, 2, 3...) and the server time it was received.
-R2  building_id: 1-30 characters, letters, digits or "-" only. status: EDL, GENERATOR
-    or NONE. Anything else returns 422.
+R2  building_id: 1-30 characters, letters, digits or "-" only. status: exactly EDL,
+    GENERATOR or NONE (upper case). Anything else returns 422.
 R3  GET /buildings/{building_id}/status returns the current status (the latest report)
     and "since": the time the status last changed. A building with no reports returns 404.
 R4  GET /buildings/{building_id}/timeline returns today's status changes (Beirut time),
@@ -33,6 +33,8 @@ A6  After EDL at 08:00, EDL at 09:00, NONE at 10:00: timeline -> [EDL 08:00, NON
 A7  After NONE at 23:30 yesterday and EDL at 07:00 today: timeline -> [EDL 07:00] only.
 A8  Reports for b1 and b2 are separate: after EDL for b1 and NONE for b2,
     b1 status -> EDL and b2 status -> NONE.
+A9  After EDL for b1 at 08:00: GET /buildings/b1 -> 200 HTML that shows "EDL" and
+    "08:00" and has three report buttons (EDL, Generator, No power).
 
 ## Not in version 1
 Outage prediction, notifications, user accounts, multiple buildings per user,
@@ -41,3 +43,4 @@ smart-meter hardware.
 ## Open questions (for the architect)
 - How do tests control "now" (needed for A5-A7)? A clock that tests can set.
 - In-memory store or SQLite? (10 users, a few buildings.)
+- How do the page's buttons send R1's JSON request (small script) without leaving the page?
