@@ -9,7 +9,7 @@ a student reports EDL / GENERATOR / NONE for their building with one tap, and
 everyone in that building sees the current status, when it last changed, and
 today's timeline.
 
-- `SPEC.md`: the requirements (R1-R5) and acceptance criteria (A1-A8). Source of truth.
+- `SPEC.md`: the requirements (R1-R5) and acceptance criteria (A1-A9). Source of truth.
 - `.claude/agents/`: the one-page pitch (`pitch.pdf`) and the three agents: architect
   (writes DESIGN.md), tester (runs tests, read-only), reviewer (read-only review).
 - `AI_USE.md`: log of AI use, required by the course.
@@ -27,7 +27,7 @@ python -m pytest -q
 ## Rules
 - Build only what SPEC.md asks for. Anything else goes under "Not in version 1".
 - Plan first (architect agent -> DESIGN.md), then code.
-- One test per acceptance criterion, named test_A1_..., test_A8_...; expected values
+- One test per acceptance criterion, named test_A1_..., test_A9_...; expected values
   come from SPEC.md, never from the code. If a test fails, fix the code, not the test.
 - Escape any user text shown in HTML.
 - Small commits with clear messages; push at the end of every work session.
