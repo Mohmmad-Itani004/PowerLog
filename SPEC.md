@@ -1,0 +1,43 @@
+# PowerLog - SPEC (Milestone 1 draft)
+
+PowerLog lets university students who live in apartment buildings in Beirut share
+their building's current power status and see it at a glance.
+**One core feature:** one tap to report the status, one glance to see it.
+
+Status values: `EDL` (state electricity on), `GENERATOR` (generator on), `NONE` (no power).
+All times are shown in Beirut time.
+
+## Requirements
+
+R1  POST /buildings/{building_id}/reports stores {status}. Returns 201 and the report
+    with an id (1, 2, 3...) and the server time it was received.
+R2  building_id: 1-30 characters, letters, digits or "-" only. status: EDL, GENERATOR
+    or NONE. Anything else returns 422.
+R3  GET /buildings/{building_id}/status returns the current status (the latest report)
+    and "since": the time the status last changed. A building with no reports returns 404.
+R4  GET /buildings/{building_id}/timeline returns today's status changes (Beirut time),
+    oldest first. A report with the same status as the one before it is not a change.
+R5  GET /buildings/{building_id} is an HTML page for phones: the current status in large
+    text, the time it last changed, today's timeline, and three report buttons
+    (EDL / Generator / No power). It refreshes every 30 s.
+
+## Acceptance criteria
+
+A1  Empty store, POST {EDL} to b1 -> 201, id 1, and GET /buildings/b1/status -> EDL.
+A2  status "SOLAR" -> 422.
+A3  building_id of 31 characters -> 422.
+A4  GET /buildings/nope/status -> 404.
+A5  After EDL at 08:00 and NONE at 10:00: status -> NONE, since 10:00.
+A6  After EDL at 08:00, EDL at 09:00, NONE at 10:00: timeline -> [EDL 08:00, NONE 10:00],
+    and status since -> 10:00.
+A7  After NONE at 23:30 yesterday and EDL at 07:00 today: timeline -> [EDL 07:00] only.
+A8  Reports for b1 and b2 are separate: after EDL for b1 and NONE for b2,
+    b1 status -> EDL and b2 status -> NONE.
+
+## Not in version 1
+Outage prediction, notifications, user accounts, multiple buildings per user,
+smart-meter hardware.
+
+## Open questions (for the architect)
+- How do tests control "now" (needed for A5-A7)? A clock that tests can set.
+- In-memory store or SQLite? (10 users, a few buildings.)
