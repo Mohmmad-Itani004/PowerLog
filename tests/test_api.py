@@ -1,0 +1,110 @@
+"""One test per acceptance criterion in SPEC.md (A1-A9).
+
+Expected values are copied from SPEC.md, never from the code.
+The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
+"""
+from datetime import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from powerlog import main
+from powerlog.main import BEIRUT, app
+
+client = TestClient(app)
+TODAY = (2026, 12, 10)
+
+
+@pytest.fixture(autouse=True)
+def empty_store():
+    main.reset_store()
+    yield
+    main.reset_store()
+
+
+def at(hour, minute=0, day=TODAY[2]):
+    """Set the clock to day/hour:minute (Beirut) and keep it there."""
+    t = datetime(TODAY[0], TODAY[1], day, hour, minute, tzinfo=BEIRUT)
+    main.set_clock(lambda: t)
+
+
+def report(building, status):
+    return client.post(f"/buildings/{building}/reports", json={"status": status})
+
+
+def test_A1_post_returns_201_id_1_and_status_is_edl():
+    at(8)
+    r = report("b1", "EDL")
+    assert r.status_code == 201
+    assert r.json()["id"] == 1
+    s = client.get("/buildings/b1/status")
+    assert s.status_code == 200
+    assert s.json()["status"] == "EDL"
+
+
+def test_A2_status_solar_returns_422():
+    assert report("b1", "SOLAR").status_code == 422
+
+
+def test_A3_building_id_of_31_characters_returns_422():
+    assert report("b" * 31, "EDL").status_code == 422
+
+
+def test_A4_unknown_building_status_returns_404():
+    assert client.get("/buildings/nope/status").status_code == 404
+
+
+def test_A5_status_none_since_10():
+    at(8)
+    report("b1", "EDL")
+    at(10)
+    report("b1", "NONE")
+    s = client.get("/buildings/b1/status").json()
+    assert s["status"] == "NONE"
+    assert s["since"] == "2026-12-10T10:00:00+02:00"
+
+
+def test_A6_repeated_status_is_not_a_change():
+    at(8)
+    report("b1", "EDL")
+    at(9)
+    report("b1", "EDL")
+    at(10)
+    report("b1", "NONE")
+    timeline = client.get("/buildings/b1/timeline").json()
+    assert [(e["status"], e["at"]) for e in timeline] == [
+        ("EDL", "2026-12-10T08:00:00+02:00"),
+        ("NONE", "2026-12-10T10:00:00+02:00"),
+    ]
+    assert client.get("/buildings/b1/status").json()["since"] == "2026-12-10T10:00:00+02:00"
+
+
+def test_A7_timeline_shows_only_today():
+    at(23, 30, day=9)
+    report("b1", "NONE")
+    at(7)
+    report("b1", "EDL")
+    timeline = client.get("/buildings/b1/timeline").json()
+    assert [(e["status"], e["at"]) for e in timeline] == [("EDL", "2026-12-10T07:00:00+02:00")]
+
+
+def test_A8_buildings_are_separate():
+    at(8)
+    report("b1", "EDL")
+    report("b2", "NONE")
+    assert client.get("/buildings/b1/status").json()["status"] == "EDL"
+    assert client.get("/buildings/b2/status").json()["status"] == "NONE"
+
+
+def test_A9_page_shows_status_time_and_three_buttons():
+    at(8)
+    report("b1", "EDL")
+    page = client.get("/buildings/b1")
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    html = page.text
+    assert "EDL" in html
+    assert "08:00" in html
+    assert html.count("<button") == 3
+    for label in ("EDL", "Generator", "No power"):
+        assert f">{label}</button>" in html
