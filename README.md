@@ -12,7 +12,8 @@ information is scattered building WhatsApp messages.
 
 ## The one core feature
 One tap to report the building's power status; one glance to see the current status,
-when it last changed, and today's timeline. See [`.claude/agents/pitch.pdf`](.claude/agents/pitch.pdf).
+when it last changed, and today's history (with today's date). History is cleared every
+night at midnight. See [`.claude/agents/pitch.pdf`](.claude/agents/pitch.pdf).
 
 ## Live product
 **https://powerlog-8rcm.onrender.com**
@@ -29,7 +30,7 @@ and tap EDL / Generator / No power.
 python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m pytest -q                 # 9 tests, one per acceptance criterion (A1-A9)
+python -m pytest -q                 # 10 tests, one per acceptance criterion (A1-A10)
 uvicorn powerlog.main:app --reload  # then open http://127.0.0.1:8000
 ```
 
@@ -42,14 +43,14 @@ New -> Web Service -> connect this repo, then:
 ## Repository
 | Path | What it is |
 | :--- | :--- |
-| `SPEC.md` | Requirements (R1-R5) and acceptance criteria (A1-A9) |
+| `SPEC.md` | Requirements (R1-R5) and acceptance criteria (A1-A10) |
 | `DESIGN.md` | Data model, screens, API, file layout |
 | `powerlog/main.py` | The app (FastAPI) |
 | `CLAUDE.md` | Instructions for Claude Code |
 | `.claude/agents/` | The 4 Milestone 1 deliverables: `pitch.pdf` and the architect, tester and reviewer agents |
-| `tests/` | `test_api.py`: one test per acceptance criterion (A1-A9) |
+| `tests/` | `test_api.py`: one test per acceptance criterion (A1-A10) |
 | `AI_USE.md` | AI usage log |
 
 ## Status
 - Milestone 1: pitch, SPEC draft, CLAUDE.md, AI_USE.md and 3 agent drafts.
-- Milestone 2 (Live v1): working app, 9 acceptance tests, deployed on Render.
+- Milestone 2 (Live v1): working app, 10 acceptance tests, deployed on Render.
