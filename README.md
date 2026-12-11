@@ -15,9 +15,9 @@ One tap to report the building's power status; one glance to see the current sta
 when it last changed, and today's timeline. See [`.claude/agents/pitch.pdf`](.claude/agents/pitch.pdf).
 
 ## Live product
-**https://powerlog.onrender.com** *(link added after deploying, see below)*
+**https://powerlog-8rcm.onrender.com**
 
-Open it on a phone or laptop, type your building's code (or open the demo building),
+Open it on a phone or laptop, type your building's name (or open the demo building),
 and tap EDL / Generator / No power.
 
 > Free hosting note: the app sleeps after 15 minutes without visitors; the first visit
