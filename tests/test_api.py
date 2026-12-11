@@ -1,4 +1,4 @@
-"""One test per acceptance criterion in SPEC.md (A1-A9).
+"""One test per acceptance criterion in SPEC.md (A1-A10).
 
 Expected values are copied from SPEC.md, never from the code.
 The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
@@ -103,8 +103,17 @@ def test_A9_page_shows_status_time_and_three_buttons():
     assert page.status_code == 200
     assert page.headers["content-type"].startswith("text/html")
     html = page.text
+    assert "10/12/2026" in html
     assert "EDL" in html
     assert "08:00" in html
     assert html.count("<button") == 3
     for label in ("EDL", "Generator", "No power"):
         assert f">{label}</button>" in html
+
+
+def test_A10_yesterdays_reports_are_deleted_at_midnight():
+    at(23, 30, day=9)
+    report("b1", "EDL")
+    at(8)
+    assert client.get("/buildings/b1/status").status_code == 404
+    assert client.get("/buildings/b1/timeline").json() == []
