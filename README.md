@@ -14,14 +14,42 @@ information is scattered building WhatsApp messages.
 One tap to report the building's power status; one glance to see the current status,
 when it last changed, and today's timeline. See [`.claude/agents/pitch.pdf`](.claude/agents/pitch.pdf).
 
+## Live product
+**https://powerlog.onrender.com** *(link added after deploying, see below)*
+
+Open it on a phone or laptop, type your building's code (or open the demo building),
+and tap EDL / Generator / No power.
+
+> Free hosting note: the app sleeps after 15 minutes without visitors; the first visit
+> after that takes about a minute while it wakes up. In v1 reports are kept in memory,
+> so they are cleared when the app sleeps or redeploys. A hosted database is planned for v2.
+
+## Run it locally
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pytest -q                 # 9 tests, one per acceptance criterion (A1-A9)
+uvicorn powerlog.main:app --reload  # then open http://127.0.0.1:8000
+```
+
+## Deploy (Render, free plan)
+New -> Web Service -> connect this repo, then:
+- Build command: `pip install -r requirements.txt`
+- Start command: `uvicorn powerlog.main:app --host 0.0.0.0 --port $PORT`
+- Instance type: Free. Every push to `main` redeploys automatically.
+
 ## Repository
 | Path | What it is |
 | :--- | :--- |
-| `SPEC.md` | Requirements and acceptance criteria (draft) |
+| `SPEC.md` | Requirements (R1-R5) and acceptance criteria (A1-A9) |
+| `DESIGN.md` | Data model, screens, API, file layout |
+| `powerlog/main.py` | The app (FastAPI) |
 | `CLAUDE.md` | Instructions for Claude Code |
 | `.claude/agents/` | The 4 Milestone 1 deliverables: `pitch.pdf` and the architect, tester and reviewer agents |
-| `tests/` | Acceptance tests (one per criterion), added in the next milestone |
+| `tests/` | `test_api.py`: one test per acceptance criterion (A1-A9) |
 | `AI_USE.md` | AI usage log |
 
 ## Status
-Milestone 1: pitch, SPEC draft, CLAUDE.md, AI_USE.md and 3 agent drafts.
+- Milestone 1: pitch, SPEC draft, CLAUDE.md, AI_USE.md and 3 agent drafts.
+- Milestone 2 (Live v1): working app, 9 acceptance tests, deployed on Render.
