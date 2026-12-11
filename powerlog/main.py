@@ -71,20 +71,22 @@ def iso(t: datetime) -> str:
     return t.astimezone(BEIRUT).isoformat(timespec="seconds")
 
 
+def _prune() -> None:
+    """Delete reports from earlier days: history starts fresh at midnight (Beirut). Call with _lock held."""
+    today = now().date()
+    _reports[:] = [r for r in _reports if r.reported_at.astimezone(BEIRUT).date() == today]
+
+
 def changes_for(building_id: str) -> list[Report]:
-    """Reports whose status differs from the building's previous report."""
+    """Today's status changes (a report that repeats the previous status is not a change)."""
     result: list[Report] = []
     with _lock:
+        _prune()
         reports = [r for r in _reports if r.building_id == building_id]
     for r in reports:
         if not result or r.status != result[-1].status:
             result.append(r)
     return result
-
-
-def todays_changes(building_id: str) -> list[Report]:
-    today = now().date()
-    return [r for r in changes_for(building_id) if r.reported_at.astimezone(BEIRUT).date() == today]
 
 
 # ---------- API ----------
@@ -94,6 +96,7 @@ def add_report(building_id: BuildingId, body: ReportIn) -> dict:
     global _next_id
     with _lock:
         report = Report(id=_next_id, building_id=building_id, status=body.status, reported_at=now())
+        _prune()
         _reports.append(report)
         _next_id += 1
         if len(_reports) > MAX_REPORTS:
@@ -104,10 +107,10 @@ def add_report(building_id: BuildingId, body: ReportIn) -> dict:
 
 @app.get("/buildings/{building_id}/status")
 def get_status(building_id: BuildingId) -> dict:
-    """R3: current status and the time it last changed."""
+    """R3: current status and the time it last changed (today only)."""
     changes = changes_for(building_id)
     if not changes:
-        raise HTTPException(status_code=404, detail="No reports for this building yet")
+        raise HTTPException(status_code=404, detail="No reports for this building today")
     last = changes[-1]
     return {"building_id": building_id, "status": last.status, "since": iso(last.reported_at)}
 
@@ -115,7 +118,7 @@ def get_status(building_id: BuildingId) -> dict:
 @app.get("/buildings/{building_id}/timeline")
 def get_timeline(building_id: BuildingId) -> list[dict]:
     """R4: today's status changes, oldest first."""
-    return [{"status": r.status, "at": iso(r.reported_at)} for r in todays_changes(building_id)]
+    return [{"status": r.status, "at": iso(r.reported_at)} for r in changes_for(building_id)]
 
 
 # ---------- pages ----------
@@ -134,6 +137,7 @@ PAGE_STYLE = """
   button.EDL { background: #1a7f37; } button.GENERATOR { background: #b35900; }
   button.NONE { background: #c0262d; }
   ul { padding-left: 1.2rem; margin: .3rem 0 0; } li { margin: .25rem 0; }
+  .date { margin: -.6rem 0 1rem; color: #5b6475; }
   input { font-size: 1.1rem; padding: .8rem; width: 100%; box-sizing: border-box;
           border: 1px solid #c9ced8; border-radius: 10px; margin-bottom: .7rem; }
   a { color: #1f5fbf; }
@@ -203,7 +207,7 @@ def home() -> str:
 
 @app.get("/buildings/{building_id}", response_class=HTMLResponse)
 def building_page(building_id: BuildingId) -> str:
-    """R5: phone page with current status, since, today's timeline and 3 report buttons."""
+    """R5: phone page with today's date, current status, since, today's history and 3 report buttons."""
     bid = escape(building_id)
     changes = changes_for(building_id)
     if changes:
@@ -212,10 +216,11 @@ def building_page(building_id: BuildingId) -> str:
         status_html = (f'<div class="status {last.status}">{STATUS_LABELS[last.status]}</div>'
                        f'<div class="muted">Status code: {last.status} &middot; since {since}</div>')
     else:
-        status_html = '<div class="status muted">No reports yet</div>'
-    items = "".join(
-        f'<li><b>{r.reported_at.astimezone(BEIRUT).strftime("%H:%M")}</b> '
-        f'{STATUS_LABELS[r.status]}</li>' for r in todays_changes(building_id)
+        status_html = '<div class="status muted">No reports yet today</div>'
+    today = now().strftime("%d/%m/%Y")  # e.g. 12/12/2026
+    history = "".join(
+        f'<li><b>{r.reported_at.astimezone(BEIRUT).strftime("%H:%M")}</b> {STATUS_LABELS[r.status]}</li>'
+        for r in changes
     ) or '<li class="muted">No changes today</li>'
     buttons = "".join(
         f'<button class="{code}" data-status="{code}">{label}</button>'
@@ -223,13 +228,15 @@ def building_page(building_id: BuildingId) -> str:
     )
     body = f"""
   <h1>Building {bid}</h1>
+  <p class="date">Today: <b>{today}</b></p>
   <div class="card">{status_html}</div>
   <div class="card">
     <p><b>Report the power now</b></p>
     <div class="buttons">{buttons}</div>
     <p id="msg" class="muted"></p>
   </div>
-  <div class="card"><b>Today</b><ul>{items}</ul></div>
+  <div class="card"><b>Today's history ({today})</b><ul>{history}</ul>
+    <p class="muted">History is cleared every night at midnight.</p></div>
   <p class="muted"><a href="/">Change building</a> &middot; refreshes every 30 s</p>
   <script>
     document.querySelectorAll("button[data-status]").forEach(function (btn) {{
