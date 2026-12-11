@@ -1,4 +1,4 @@
-"""One test per acceptance criterion in SPEC.md (A1-A10).
+"""One test per acceptance criterion in SPEC.md (A1-A11).
 
 Expected values are copied from SPEC.md, never from the code.
 The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
@@ -13,6 +13,7 @@ from powerlog.main import BEIRUT, app
 
 client = TestClient(app)
 TODAY = (2026, 12, 10)
+main.use_database("sqlite:///:memory:")  # tests never touch a real database
 
 
 @pytest.fixture(autouse=True)
@@ -117,3 +118,18 @@ def test_A10_yesterdays_reports_are_deleted_at_midnight():
     at(8)
     assert client.get("/buildings/b1/status").status_code == 404
     assert client.get("/buildings/b1/timeline").json() == []
+
+
+def test_A11_reports_survive_a_restart(tmp_path):
+    db = f"sqlite:///{tmp_path / 'powerlog.db'}"
+    main.use_database(db)
+    try:
+        at(8)
+        report("b1", "EDL")
+        main.use_database(db)  # restart: new connection to the same database
+        at(9)
+        s = client.get("/buildings/b1/status").json()
+        assert s["status"] == "EDL"
+        assert s["since"] == "2026-12-10T08:00:00+02:00"
+    finally:
+        main.use_database("sqlite:///:memory:")
