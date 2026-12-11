@@ -1,7 +1,12 @@
 """PowerLog: share your building's power status (EDL / GENERATOR / NONE).
 
-Implements SPEC.md R1-R5 following DESIGN.md. Reports are kept in memory.
+Implements SPEC.md R1-R6 following DESIGN.md. Reports are saved in a database:
+Postgres (Neon) when the DATABASE_URL environment variable is set, otherwise a local
+SQLite file. The tests use an in-memory SQLite database.
 """
+import os
+import sqlite3
+from contextlib import contextmanager
 from datetime import datetime
 from html import escape
 from threading import Lock
@@ -15,7 +20,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 BEIRUT = ZoneInfo("Asia/Beirut")
-MAX_REPORTS = 50_000  # cap so memory cannot grow without limit
+MAX_REPORTS = 50_000  # cap so storage cannot grow without limit
 BuildingId = Annotated[str, Path(min_length=1, max_length=30, pattern=r"^[A-Za-z0-9-]+$")]
 STATUS_LABELS = {"EDL": "EDL", "GENERATOR": "Generator", "NONE": "No power"}
 
@@ -41,7 +46,7 @@ def now() -> datetime:
     return _clock().astimezone(BEIRUT)
 
 
-# ---------- store ----------
+# ---------- store (R6: saved in a database) ----------
 class ReportIn(BaseModel):
     status: Status
 
@@ -53,17 +58,64 @@ class Report(BaseModel):
     reported_at: datetime
 
 
-_reports: list[Report] = []
-_next_id = 1
 _lock = Lock()
+_db_url = os.environ.get("DATABASE_URL", "sqlite:///powerlog.db")
+_sqlite: sqlite3.Connection | None = None  # one shared connection for SQLite
+_ready = False  # table created?
+
+
+def _is_postgres() -> bool:
+    return _db_url.startswith(("postgres://", "postgresql://"))
+
+
+def use_database(url: str) -> None:
+    """Switch to another database, e.g. "sqlite:///:memory:" in the tests."""
+    global _db_url, _sqlite, _ready
+    with _lock:
+        if _sqlite is not None:
+            _sqlite.close()
+        _db_url, _sqlite, _ready = url, None, False
+
+
+@contextmanager
+def _db():
+    """Yield an open connection (callers hold _lock)."""
+    global _sqlite, _ready
+    if _is_postgres():
+        import psycopg  # only needed online
+        with psycopg.connect(_db_url, autocommit=True) as conn:
+            if not _ready:
+                conn.execute("CREATE TABLE IF NOT EXISTS reports (id SERIAL PRIMARY KEY, "
+                             "building_id TEXT NOT NULL, status TEXT NOT NULL, "
+                             "reported_at TEXT NOT NULL, day TEXT NOT NULL)")
+                _ready = True
+            yield conn
+    else:
+        if _sqlite is None:
+            path = _db_url.removeprefix("sqlite:///")
+            _sqlite = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+            _ready = False
+        if not _ready:
+            _sqlite.execute("CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                            "building_id TEXT NOT NULL, status TEXT NOT NULL, "
+                            "reported_at TEXT NOT NULL, day TEXT NOT NULL)")
+            _ready = True
+        yield _sqlite
+
+
+def _sql(query: str) -> str:
+    """SQLite uses ? for parameters, Postgres (psycopg) uses %s."""
+    return query.replace("?", "%s") if _is_postgres() else query
 
 
 def reset_store() -> None:
     """Remove all reports, restart ids at 1 and use the real clock (for tests)."""
-    global _next_id
-    with _lock:
-        _reports.clear()
-        _next_id = 1
+    with _lock, _db() as db:
+        if _is_postgres():
+            db.execute("TRUNCATE reports RESTART IDENTITY")
+        else:
+            db.execute("DELETE FROM reports")
+            db.execute("DELETE FROM sqlite_sequence WHERE name = 'reports'")
     set_clock(_real_clock)
 
 
@@ -71,21 +123,38 @@ def iso(t: datetime) -> str:
     return t.astimezone(BEIRUT).isoformat(timespec="seconds")
 
 
-def _prune() -> None:
-    """Delete reports from earlier days: history starts fresh at midnight (Beirut). Call with _lock held."""
-    today = now().date()
-    _reports[:] = [r for r in _reports if r.reported_at.astimezone(BEIRUT).date() == today]
+def _prune(db) -> None:
+    """Delete reports from earlier days: history starts fresh at midnight (Beirut)."""
+    db.execute(_sql("DELETE FROM reports WHERE day < ?"), (now().date().isoformat(),))
+
+
+def save_report(building_id: str, status: str) -> Report:
+    """Store one report and return it with its id (R1, R6)."""
+    t = now()
+    with _lock, _db() as db:
+        _prune(db)
+        row = db.execute(
+            _sql("INSERT INTO reports (building_id, status, reported_at, day) "
+                 "VALUES (?, ?, ?, ?) RETURNING id"),
+            (building_id, status, iso(t), t.date().isoformat()),
+        ).fetchone()
+        db.execute(_sql("DELETE FROM reports WHERE id <= ?"), (row[0] - MAX_REPORTS,))
+    return Report(id=row[0], building_id=building_id, status=status, reported_at=t)
 
 
 def changes_for(building_id: str) -> list[Report]:
     """Today's status changes (a report that repeats the previous status is not a change)."""
+    with _lock, _db() as db:
+        _prune(db)
+        rows = db.execute(
+            _sql("SELECT id, status, reported_at FROM reports WHERE building_id = ? ORDER BY id"),
+            (building_id,),
+        ).fetchall()
     result: list[Report] = []
-    with _lock:
-        _prune()
-        reports = [r for r in _reports if r.building_id == building_id]
-    for r in reports:
-        if not result or r.status != result[-1].status:
-            result.append(r)
+    for rid, status, reported_at in rows:
+        if not result or status != result[-1].status:
+            result.append(Report(id=rid, building_id=building_id, status=status,
+                                 reported_at=datetime.fromisoformat(reported_at)))
     return result
 
 
@@ -93,14 +162,7 @@ def changes_for(building_id: str) -> list[Report]:
 @app.post("/buildings/{building_id}/reports", status_code=201)
 def add_report(building_id: BuildingId, body: ReportIn) -> dict:
     """R1/R2: store a report and return it with its id and server time."""
-    global _next_id
-    with _lock:
-        report = Report(id=_next_id, building_id=building_id, status=body.status, reported_at=now())
-        _prune()
-        _reports.append(report)
-        _next_id += 1
-        if len(_reports) > MAX_REPORTS:
-            del _reports[0]
+    report = save_report(building_id, body.status)
     return {"id": report.id, "building_id": report.building_id,
             "status": report.status, "reported_at": iso(report.reported_at)}
 
