@@ -10,18 +10,22 @@ everyone in that building sees the current status, when it last changed, and
 today's timeline.
 
 - `SPEC.md`: the requirements (R1-R5) and acceptance criteria (A1-A9). Source of truth.
+- `DESIGN.md`: data model, screens, API and file layout (the architect's output).
+- `powerlog/main.py`: the FastAPI app. `tests/test_api.py`: one test per criterion.
 - `.claude/agents/`: the one-page pitch (`pitch.pdf`) and the three agents: architect
   (writes DESIGN.md), tester (runs tests, read-only), reviewer (read-only review).
 - `AI_USE.md`: log of AI use, required by the course.
 
-## Stack (planned)
-Python 3.10+, FastAPI, uvicorn, pytest with FastAPI TestClient.
+## Stack
+Python 3.10+, FastAPI, uvicorn, pytest with FastAPI TestClient, tzdata (Beirut time).
+Live on Render (free plan): https://powerlog-8rcm.onrender.com, redeployed on every push to `main`.
 
 ```bash
 python -m venv .venv
 .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
-python -m pip install fastapi uvicorn httpx pytest
-python -m pytest -q
+python -m pip install -r requirements.txt
+python -m pytest -q                 # 9 passed
+uvicorn powerlog.main:app --reload  # http://127.0.0.1:8000
 ```
 
 ## Rules
