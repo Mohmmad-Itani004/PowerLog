@@ -1,4 +1,4 @@
-"""One test per acceptance criterion in SPEC.md (A1-A11).
+"""One test per acceptance criterion in SPEC.md (A1-A13).
 
 Expected values are copied from SPEC.md, never from the code.
 The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
@@ -133,3 +133,21 @@ def test_A11_reports_survive_a_restart(tmp_path):
         assert s["since"] == "2026-12-10T08:00:00+02:00"
     finally:
         main.use_database("sqlite:///:memory:")
+
+
+def test_A12_missing_status_returns_422_and_stores_nothing():
+    r = client.post("/buildings/b1/reports", json={})
+    assert r.status_code == 422
+    assert client.get("/buildings/b1/status").status_code == 404
+
+
+def test_A13_page_shows_last_report_age_and_stale_warning():
+    at(8)
+    report("b1", "EDL")
+    at(9)
+    report("b1", "EDL")
+    at(11, 5)
+    html = client.get("/buildings/b1").text
+    assert "since 08:00" in html
+    assert "Last report 2 h 5 min ago (09:00)" in html
+    assert "This may be out of date" in html
