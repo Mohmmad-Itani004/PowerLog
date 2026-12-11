@@ -9,13 +9,16 @@ Design for `SPEC.md` R1-R5. Built with FastAPI; one Python package, in-memory st
   At most 50,000 reports are kept (oldest dropped) so memory cannot grow without limit.
 - A **change** is a report whose status differs from the previous report of the same building.
   "since" (R3) and the timeline (R4) are both computed from the changes.
+- **Daily reset:** before every read or write, reports from earlier days (Beirut date) are
+  deleted, so history starts fresh at midnight (R4, A10).
 
 ## 2. Screens
 - `/` (home): a box to type the building's name and open its page; a link to the `demo` building.
   The name is turned into a valid code (lower case, spaces become "-", other characters removed),
   so "Ghalayini Building" and "ghalayini building" open the same page.
-- `/buildings/{id}` (R5, phone first): current status in large text, "since" time,
-  today's timeline, three large buttons (EDL / Generator / No power). Refreshes every 30 s.
+- `/buildings/{id}` (R5, phone first): today's date (dd/mm/yyyy), current status in large
+  text, "since" time, today's history, three large buttons (EDL / Generator / No power).
+  Refreshes every 30 s.
   With no reports yet it shows "No reports yet" so the first student can report.
 
 ## 3. API / functions
@@ -33,7 +36,7 @@ Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
 ## 4. File layout
 ```
 powerlog/main.py      app, store, clock, HTML pages
-tests/test_api.py     one test per acceptance criterion (A1-A9)
+tests/test_api.py     one test per acceptance criterion (A1-A10)
 requirements.txt      fastapi, uvicorn, httpx, pytest, tzdata
 pytest.ini            lets tests import the powerlog package
 ```
@@ -44,7 +47,7 @@ pytest.ini            lets tests import the powerlog package
 | R1 | `POST /buildings/{id}/reports`, Report model, id counter |
 | R2 | Path pattern `^[A-Za-z0-9-]{1,30}$`, status `Literal` -> 422 |
 | R3 | `GET .../status`, "since" = time of the latest change |
-| R4 | `GET .../timeline`, changes filtered to today's Beirut date |
+| R4 | `GET .../timeline`, today's changes; earlier days deleted at midnight |
 | R5 | `GET /buildings/{id}` HTML page, meta refresh 30 s, 3 buttons |
 
 ## 6. Open questions answered / later

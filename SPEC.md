@@ -14,12 +14,14 @@ R1  POST /buildings/{building_id}/reports stores {status}. Returns 201 and the r
 R2  building_id: 1-30 characters, letters, digits or "-" only. status: exactly EDL,
     GENERATOR or NONE (upper case). Anything else returns 422.
 R3  GET /buildings/{building_id}/status returns the current status (the latest report)
-    and "since": the time the status last changed. A building with no reports returns 404.
+    and "since": the time the status last changed. A building with no reports today
+    returns 404.
 R4  GET /buildings/{building_id}/timeline returns today's status changes (Beirut time),
     oldest first. A report with the same status as the one before it is not a change.
-R5  GET /buildings/{building_id} is an HTML page for phones: the current status in large
-    text, the time it last changed, today's timeline, and three report buttons
-    (EDL / Generator / No power). It refreshes every 30 s.
+    History is per day: at midnight (Beirut) the previous day's reports are deleted.
+R5  GET /buildings/{building_id} is an HTML page for phones: today's date (dd/mm/yyyy),
+    the current status in large text, the time it last changed, today's history, and three
+    report buttons (EDL / Generator / No power). It refreshes every 30 s.
 
 ## Acceptance criteria
 
@@ -33,8 +35,10 @@ A6  After EDL at 08:00, EDL at 09:00, NONE at 10:00: timeline -> [EDL 08:00, NON
 A7  After NONE at 23:30 yesterday and EDL at 07:00 today: timeline -> [EDL 07:00] only.
 A8  Reports for b1 and b2 are separate: after EDL for b1 and NONE for b2,
     b1 status -> EDL and b2 status -> NONE.
-A9  After EDL for b1 at 08:00: GET /buildings/b1 -> 200 HTML that shows "EDL" and
-    "08:00" and has three report buttons (EDL, Generator, No power).
+A9  On 10/12/2026, after EDL for b1 at 08:00: GET /buildings/b1 -> 200 HTML that shows
+    "10/12/2026", "EDL" and "08:00" and has three report buttons (EDL, Generator, No power).
+A10 After EDL for b1 at 23:30 yesterday: today GET /buildings/b1/status -> 404 and the
+    timeline -> [] (yesterday's reports are deleted at midnight).
 
 ## Not in version 1
 Outage prediction, notifications, user accounts, multiple buildings per user,
