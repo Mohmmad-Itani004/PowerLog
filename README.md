@@ -22,15 +22,15 @@ Open it on a phone or laptop, type your building's name (or open the demo buildi
 and tap EDL / Generator / No power.
 
 > Free hosting note: the app sleeps after 15 minutes without visitors; the first visit
-> after that takes about a minute while it wakes up. In v1 reports are kept in memory,
-> so they are cleared when the app sleeps or redeploys. A hosted database is planned for v2.
+> after that takes about a minute while it wakes up. Reports are saved in a database
+> (Postgres on Neon), so nothing is lost when it sleeps or redeploys.
 
 ## Run it locally
 ```bash
 python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m pytest -q                 # 10 tests, one per acceptance criterion (A1-A10)
+python -m pytest -q                 # 11 tests, one per acceptance criterion (A1-A11)
 uvicorn powerlog.main:app --reload  # then open http://127.0.0.1:8000
 ```
 
@@ -39,18 +39,20 @@ New -> Web Service -> connect this repo, then:
 - Build command: `pip install -r requirements.txt`
 - Start command: `uvicorn powerlog.main:app --host 0.0.0.0 --port $PORT`
 - Instance type: Free. Every push to `main` redeploys automatically.
+- Environment variable `DATABASE_URL`: the connection string of a free Neon Postgres
+  database (neon.com). Without it the app uses a local SQLite file, which Render erases.
 
 ## Repository
 | Path | What it is |
 | :--- | :--- |
-| `SPEC.md` | Requirements (R1-R5) and acceptance criteria (A1-A10) |
+| `SPEC.md` | Requirements (R1-R6) and acceptance criteria (A1-A11) |
 | `DESIGN.md` | Data model, screens, API, file layout |
 | `powerlog/main.py` | The app (FastAPI) |
 | `CLAUDE.md` | Instructions for Claude Code |
 | `.claude/agents/` | The 4 Milestone 1 deliverables: `pitch.pdf` and the architect, tester and reviewer agents |
-| `tests/` | `test_api.py`: one test per acceptance criterion (A1-A10) |
+| `tests/` | `test_api.py`: one test per acceptance criterion (A1-A11) |
 | `AI_USE.md` | AI usage log |
 
 ## Status
 - Milestone 1: pitch, SPEC draft, CLAUDE.md, AI_USE.md and 3 agent drafts.
-- Milestone 2 (Live v1): working app, 10 acceptance tests, deployed on Render.
+- Milestone 2 (Live v1): working app, 11 acceptance tests, deployed on Render.
