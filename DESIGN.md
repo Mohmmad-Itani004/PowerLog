@@ -1,12 +1,14 @@
 # PowerLog - DESIGN (v1)
 
-Design for `SPEC.md` R1-R5. Built with FastAPI; one Python package, in-memory store.
+Design for `SPEC.md` R1-R6. Built with FastAPI; one Python package; reports saved in a database.
 
 ## 1. Data model
 - **Report**: `id` (int, 1, 2, 3...), `building_id` (str), `status` (`EDL` | `GENERATOR` | `NONE`),
   `reported_at` (time-zone aware datetime, Asia/Beirut).
-- **Store**: one list of reports in arrival order, a global id counter, and a lock.
-  At most 50,000 reports are kept (oldest dropped) so memory cannot grow without limit.
+- **Store** (R6): one table `reports (id, building_id, status, reported_at, day)` in
+  **Postgres on Neon** (free, no expiry) when `DATABASE_URL` is set, otherwise a local
+  **SQLite** file; tests use in-memory SQLite. The same SQL runs on both.
+  At most 50,000 reports are kept (oldest dropped) so storage cannot grow without limit.
 - A **change** is a report whose status differs from the previous report of the same building.
   "since" (R3) and the timeline (R4) are both computed from the changes.
 - **Daily reset:** before every read or write, reports from earlier days (Beirut date) are
@@ -36,8 +38,8 @@ Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
 ## 4. File layout
 ```
 powerlog/main.py      app, store, clock, HTML pages
-tests/test_api.py     one test per acceptance criterion (A1-A10)
-requirements.txt      fastapi, uvicorn, httpx, pytest, tzdata
+tests/test_api.py     one test per acceptance criterion (A1-A11)
+requirements.txt      fastapi, uvicorn, httpx, pytest, tzdata, psycopg[binary]
 pytest.ini            lets tests import the powerlog package
 ```
 
@@ -49,8 +51,10 @@ pytest.ini            lets tests import the powerlog package
 | R3 | `GET .../status`, "since" = time of the latest change |
 | R4 | `GET .../timeline`, today's changes; earlier days deleted at midnight |
 | R5 | `GET /buildings/{id}` HTML page, meta refresh 30 s, 3 buttons |
+| R6 | `reports` table in Postgres (Neon) via `DATABASE_URL`; SQLite locally |
 
 ## 6. Open questions answered / later
-- Storage: in-memory for v1 (open question 2). Render's free plan erases memory when the app
-  sleeps, so a hosted database is the first change for v2.
+- Storage (open question 2): first in memory, but Render's free plan erased it whenever the app
+  slept, so reports now go to Postgres on Neon. The database password stays in Render's
+  environment settings, never in the repo.
 - Later (not designed): notifications, prediction, accounts.

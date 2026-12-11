@@ -22,6 +22,8 @@ R4  GET /buildings/{building_id}/timeline returns today's status changes (Beirut
 R5  GET /buildings/{building_id} is an HTML page for phones: today's date (dd/mm/yyyy),
     the current status in large text, the time it last changed, today's history, and three
     report buttons (EDL / Generator / No power). It refreshes every 30 s.
+R6  Reports are saved in a database, so they survive the app restarting, sleeping or
+    being redeployed.
 
 ## Acceptance criteria
 
@@ -39,6 +41,8 @@ A9  On 10/12/2026, after EDL for b1 at 08:00: GET /buildings/b1 -> 200 HTML that
     "10/12/2026", "EDL" and "08:00" and has three report buttons (EDL, Generator, No power).
 A10 After EDL for b1 at 23:30 yesterday: today GET /buildings/b1/status -> 404 and the
     timeline -> [] (yesterday's reports are deleted at midnight).
+A11 After EDL for b1 at 08:00, the app restarts (new connection to the same database):
+    at 09:00 status -> EDL, since 08:00.
 
 ## Not in version 1
 Outage prediction, notifications, user accounts, multiple buildings per user,
