@@ -2,6 +2,21 @@
 
 Design for `SPEC.md` R1-R6. Built with FastAPI; one Python package; reports saved in a database.
 
+## 0. The 4 boxes
+```
+Device                 API                      Storage                  Dashboard
+student's phone  --->  FastAPI                  Postgres (Neon) online   building page
+(taps a button)        POST .../reports    -->  SQLite on a laptop  -->  status, since, last
+                       GET  .../status          `reports` table          report age, today's
+                       GET  .../timeline                                 history, 3 buttons
+```
+- **Device -> API:** `POST /buildings/{id}/reports` with `{"status": "EDL" | "GENERATOR" | "NONE"}`
+  -> 201 + the stored report; bad or missing data -> 422 (never 500).
+- **API -> Dashboard:** the page is served by the API itself (no CORS), and reads the same
+  status and history the JSON endpoints return.
+- **When it breaks:** the page shows how old the last report is, warns after 2 hours, and
+  shows a red "Can't reach PowerLog" banner instead of a blank page when the server is down.
+
 ## 1. Data model
 - **Report**: `id` (int, 1, 2, 3...), `building_id` (str), `status` (`EDL` | `GENERATOR` | `NONE`),
   `reported_at` (time-zone aware datetime, Asia/Beirut).
@@ -20,7 +35,9 @@ Design for `SPEC.md` R1-R6. Built with FastAPI; one Python package; reports save
   so "Ghalayini Building" and "ghalayini building" open the same page.
 - `/buildings/{id}` (R5, phone first): today's date (dd/mm/yyyy), current status in large
   text, "since" time, today's history, three large buttons (EDL / Generator / No power).
-  Refreshes every 30 s.
+  Shows "Last report N min ago" and a warning after 2 hours without a report.
+  A script refreshes every 30 s; if the server cannot be reached it keeps the page and shows
+  a red "Can't reach PowerLog" banner (also when sending a report fails).
   With no reports yet it shows "No reports yet" so the first student can report.
 
 ## 3. API / functions
@@ -38,7 +55,7 @@ Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
 ## 4. File layout
 ```
 powerlog/main.py      app, store, clock, HTML pages
-tests/test_api.py     one test per acceptance criterion (A1-A11)
+tests/test_api.py     one test per acceptance criterion (A1-A13)
 requirements.txt      fastapi, uvicorn, httpx, pytest, tzdata, psycopg[binary]
 pytest.ini            lets tests import the powerlog package
 ```
