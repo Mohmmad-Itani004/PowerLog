@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 BEIRUT = ZoneInfo("Asia/Beirut")
 MAX_REPORTS = 50_000  # cap so storage cannot grow without limit
+STALE_AFTER_MIN = 120  # after this many minutes without a report, warn that the status may be old
 BuildingId = Annotated[str, Path(min_length=1, max_length=30, pattern=r"^[A-Za-z0-9-]+$")]
 STATUS_LABELS = {"EDL": "EDL", "GENERATOR": "Generator", "NONE": "No power"}
 
@@ -142,6 +143,26 @@ def save_report(building_id: str, status: str) -> Report:
     return Report(id=row[0], building_id=building_id, status=status, reported_at=t)
 
 
+def last_report_time(building_id: str) -> datetime | None:
+    """Time of the building's latest report today (a repeat counts too), or None."""
+    with _lock, _db() as db:
+        _prune(db)
+        row = db.execute(
+            _sql("SELECT reported_at FROM reports WHERE building_id = ? ORDER BY id DESC LIMIT 1"),
+            (building_id,),
+        ).fetchone()
+    return datetime.fromisoformat(row[0]) if row else None
+
+
+def ago(minutes: int) -> str:
+    """e.g. 'just now', '25 min ago', '2 h 30 min ago'."""
+    if minutes < 1:
+        return "just now"
+    if minutes < 60:
+        return f"{minutes} min ago"
+    return f"{minutes // 60} h {minutes % 60} min ago"
+
+
 def changes_for(building_id: str) -> list[Report]:
     """Today's status changes (a report that repeats the previous status is not a change)."""
     with _lock, _db() as db:
@@ -193,6 +214,11 @@ PAGE_STYLE = """
   .status { font-size: 2.6rem; font-weight: 800; margin: .2rem 0; }
   .status.EDL { color: #1a7f37; } .status.GENERATOR { color: #b35900; } .status.NONE { color: #c0262d; }
   .muted { color: #5b6475; }
+  .age { margin-top: .4rem; font-size: .95rem; }
+  .warn { margin-top: .5rem; padding: .6rem .8rem; border-radius: 10px; background: #fff4e0;
+          color: #8a4b00; font-size: .95rem; }
+  .offline { background: #c0262d; color: #fff; padding: .8rem 1rem; border-radius: 12px;
+             margin-bottom: 1rem; font-weight: 600; }
   .buttons { display: grid; gap: .7rem; }
   button { font-size: 1.2rem; padding: 1rem; border: 0; border-radius: 12px; color: #fff;
            font-weight: 700; cursor: pointer; }
@@ -206,14 +232,12 @@ PAGE_STYLE = """
 """
 
 
-def _page(title: str, body: str, refresh: bool = False) -> str:
-    meta = '<meta http-equiv="refresh" content="30">' if refresh else ""
+def _page(title: str, body: str) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {meta}
   <title>{escape(title)}</title>
   <style>{PAGE_STYLE}</style>
 </head>
@@ -275,8 +299,15 @@ def building_page(building_id: BuildingId) -> str:
     if changes:
         last = changes[-1]
         since = last.reported_at.astimezone(BEIRUT).strftime("%H:%M")
+        latest = last_report_time(building_id) or last.reported_at
+        minutes = int((now() - latest).total_seconds() // 60)
+        age = (f'<div class="age">Last report {ago(minutes)} '
+               f'({latest.astimezone(BEIRUT).strftime("%H:%M")})</div>')
+        if minutes >= STALE_AFTER_MIN:
+            age += ('<div class="warn">This may be out of date. '
+                    'If you know the power now, tap a button below.</div>')
         status_html = (f'<div class="status {last.status}">{STATUS_LABELS[last.status]}</div>'
-                       f'<div class="muted">Status code: {last.status} &middot; since {since}</div>')
+                       f'<div class="muted">Status code: {last.status} &middot; since {since}</div>{age}')
     else:
         status_html = '<div class="status muted">No reports yet today</div>'
     today = now().strftime("%d/%m/%Y")  # e.g. 12/12/2026
@@ -289,6 +320,8 @@ def building_page(building_id: BuildingId) -> str:
         for code, label in STATUS_LABELS.items()
     )
     body = f"""
+  <div id="offline" class="offline" hidden>Can't reach PowerLog. Showing the last known
+    status, which may be out of date. Retrying every 30 s.</div>
   <h1>Building {bid}</h1>
   <p class="date">Today: <b>{today}</b></p>
   <div class="card">{status_html}</div>
@@ -304,14 +337,29 @@ def building_page(building_id: BuildingId) -> str:
     document.querySelectorAll("button[data-status]").forEach(function (btn) {{
       btn.addEventListener("click", async function () {{
         document.getElementById("msg").textContent = "Sending...";
-        const r = await fetch(location.pathname + "/reports", {{
-          method: "POST",
-          headers: {{"Content-Type": "application/json"}},
-          body: JSON.stringify({{status: btn.dataset.status}})
-        }});
-        if (r.ok) {{ location.reload(); }}
-        else {{ document.getElementById("msg").textContent = "Could not send, try again."; }}
+        try {{
+          const r = await fetch(location.pathname + "/reports", {{
+            method: "POST",
+            headers: {{"Content-Type": "application/json"}},
+            body: JSON.stringify({{status: btn.dataset.status}})
+          }});
+          if (r.ok) {{ location.reload(); return; }}
+          document.getElementById("msg").textContent = "Could not send, try again.";
+        }} catch (e) {{
+          document.getElementById("offline").hidden = false;
+          document.getElementById("msg").textContent = "No connection: your report was not sent. Try again.";
+        }}
       }});
     }});
+    // Refresh every 30 s; if the server cannot be reached, keep the page and show a warning.
+    setInterval(async function () {{
+      try {{
+        const r = await fetch(location.href, {{cache: "no-store"}});
+        if (r.ok) {{ location.reload(); return; }}
+        throw new Error("status " + r.status);
+      }} catch (e) {{
+        document.getElementById("offline").hidden = false;
+      }}
+    }}, 30000);
   </script>"""
-    return _page(f"PowerLog - {building_id}", body, refresh=True)
+    return _page(f"PowerLog - {building_id}", body)
