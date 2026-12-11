@@ -8,7 +8,9 @@ from threading import Lock
 from typing import Annotated, Callable, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, HTTPException, Path
+from fastapi import FastAPI, HTTPException, Path, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
@@ -124,7 +126,7 @@ PAGE_STYLE = """
   .card { background: #fff; border-radius: 14px; padding: 1.2rem; margin-bottom: 1rem;
           box-shadow: 0 1px 3px rgba(0,0,0,.08); }
   .status { font-size: 2.6rem; font-weight: 800; margin: .2rem 0; }
-  .EDL { color: #1a7f37; } .GENERATOR { color: #b35900; } .NONE { color: #c0262d; }
+  .status.EDL { color: #1a7f37; } .status.GENERATOR { color: #b35900; } .status.NONE { color: #c0262d; }
   .muted { color: #5b6475; }
   .buttons { display: grid; gap: .7rem; }
   button { font-size: 1.2rem; padding: 1rem; border: 0; border-radius: 12px; color: #fff;
@@ -155,14 +157,32 @@ def _page(title: str, body: str, refresh: bool = False) -> str:
 </html>"""
 
 
+@app.exception_handler(RequestValidationError)
+async def friendly_validation_error(request: Request, exc: RequestValidationError):
+    """API calls keep the standard 422 JSON; a person opening a bad page link gets a readable page."""
+    path = request.url.path.rstrip("/")
+    is_page = (request.method == "GET" and path.startswith("/buildings/")
+               and path.count("/") == 2)
+    if not is_page:
+        return await request_validation_exception_handler(request, exc)
+    body = """
+  <h1>That building code is not valid</h1>
+  <div class="card">
+    <p>Building codes can only use letters, digits and "-" (up to 30 characters).</p>
+    <p><a href="/">Go back and type your building's name</a></p>
+  </div>"""
+    return HTMLResponse(_page("PowerLog - invalid code", body), status_code=422)
+
+
 @app.get("/", response_class=HTMLResponse)
 def home() -> str:
     body = """
   <h1>PowerLog: know when the power is on</h1>
   <div class="card">
-    <p>Enter your building's code (letters, digits or "-", up to 30 characters).</p>
+    <p>Enter your building's name, e.g. <i>ghalayini building</i>.
+       Everyone in your building must use the same name.</p>
     <form id="go">
-      <input id="b" placeholder="e.g. hamra-12" maxlength="30" pattern="[A-Za-z0-9-]+" required>
+      <input id="b" placeholder="e.g. ghalayini building" maxlength="60" required>
       <button class="EDL" type="submit">Open my building</button>
     </form>
     <p class="muted">Or try the <a href="/buildings/demo">demo building</a>.</p>
@@ -170,7 +190,12 @@ def home() -> str:
   <script>
     document.getElementById("go").addEventListener("submit", function (e) {
       e.preventDefault();
-      location.href = "/buildings/" + encodeURIComponent(document.getElementById("b").value.trim());
+      // same name -> same code: lower case, spaces become "-", other characters removed
+      const code = document.getElementById("b").value.trim().toLowerCase()
+        .replace(/\\s+/g, "-").replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-")
+        .replace(/^-|-$/g, "").slice(0, 30);
+      if (!code) { alert("Please use letters or digits in the name."); return; }
+      location.href = "/buildings/" + code;
     });
   </script>"""
     return _page("PowerLog", body)
