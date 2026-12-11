@@ -11,7 +11,9 @@ Design for `SPEC.md` R1-R5. Built with FastAPI; one Python package, in-memory st
   "since" (R3) and the timeline (R4) are both computed from the changes.
 
 ## 2. Screens
-- `/` (home): a box to type a building id and open its page; a link to the `demo` building.
+- `/` (home): a box to type the building's name and open its page; a link to the `demo` building.
+  The name is turned into a valid code (lower case, spaces become "-", other characters removed),
+  so "Ghalayini Building" and "ghalayini building" open the same page.
 - `/buildings/{id}` (R5, phone first): current status in large text, "since" time,
   today's timeline, three large buttons (EDL / Generator / No power). Refreshes every 30 s.
   With no reports yet it shows "No reports yet" so the first student can report.
@@ -22,7 +24,7 @@ Design for `SPEC.md` R1-R5. Built with FastAPI; one Python package, in-memory st
 | `POST /buildings/{id}/reports` | `{"status": ...}` | 201 + report (`id`, `building_id`, `status`, `reported_at`) | 422 bad id or status |
 | `GET /buildings/{id}/status` | - | `{building_id, status, since}` | 404 no reports, 422 bad id |
 | `GET /buildings/{id}/timeline` | - | `[{status, at}, ...]` today's changes, oldest first | 422 bad id |
-| `GET /buildings/{id}` | - | HTML page | 422 bad id |
+| `GET /buildings/{id}` | - | HTML page | 422 bad id (readable HTML page, not JSON) |
 
 Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
 **Clock:** all code asks `now()`; tests replace the clock with `set_clock(...)` (answers open question 1).

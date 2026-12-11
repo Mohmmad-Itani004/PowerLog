@@ -40,7 +40,7 @@ A9  After EDL for b1 at 08:00: GET /buildings/b1 -> 200 HTML that shows "EDL" an
 Outage prediction, notifications, user accounts, multiple buildings per user,
 smart-meter hardware.
 
-## Open questions (for the architect)
+## Open questions (for the architect) - answered in DESIGN.md
 - How do tests control "now" (needed for A5-A7)? A clock that tests can set.
 - In-memory store or SQLite? (10 users, a few buildings.)
 - How do the page's buttons send R1's JSON request (small script) without leaving the page?
