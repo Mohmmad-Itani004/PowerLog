@@ -45,18 +45,25 @@ def test_A1_post_returns_201_id_1_and_status_is_edl():
     r = report("b1", "EDL")
     assert r.status_code == 201
     assert r.json()["id"] == 1
+    assert r.json()["reported_at"] == "2026-12-10T08:00:00+02:00"
     s = client.get("/buildings/b1/status")
     assert s.status_code == 200
     assert s.json()["status"] == "EDL"
+    assert report("b1", "NONE").json()["id"] == 2
+    assert report("b2", "EDL").json()["id"] == 3
 
 
 def test_A2_status_solar_returns_422():
     assert report("b1", "SOLAR").status_code == 422
+    assert report("b1", "edl").status_code == 422
 
 
 def test_A3_building_id_of_80_characters_ok_81_returns_422():
     assert report("b" * 80, "EDL").status_code == 201
     assert report("b" * 81, "EDL").status_code == 422
+    for bad in ("b_1", "b.1", "b 1"):
+        assert report(bad, "EDL").status_code == 422, bad
+    assert client.post("/buildings//reports", json={"status": "EDL"}).status_code == 422
 
 
 def test_A4_unknown_building_status_returns_404():

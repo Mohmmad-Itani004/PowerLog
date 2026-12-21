@@ -300,6 +300,13 @@ def add_report(building_id: BuildingId, body: ReportIn, request: Request) -> dic
             "status": report.status, "reported_at": iso(report.reported_at)}
 
 
+@app.post("/buildings//reports", include_in_schema=False)
+def add_report_empty_id() -> None:
+    """R2: an empty building_id is invalid input (422), not an unknown address (404)."""
+    raise RequestValidationError([{"type": "string_too_short", "loc": ("path", "building_id"),
+                                   "msg": "String should have at least 1 character", "input": ""}])
+
+
 @app.get("/buildings/{building_id}/status")
 def get_status(building_id: BuildingId) -> dict:
     """R3: current status and the time it last changed (today only)."""
