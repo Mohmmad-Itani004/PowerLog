@@ -55,4 +55,5 @@ New -> Web Service -> connect this repo, then:
 
 ## Status
 - Milestone 1: pitch, SPEC draft, CLAUDE.md, AI_USE.md and 3 agent drafts.
-- Milestone 2 (Live v1): working app, 15 acceptance tests, deployed on Render.
+- Milestone 2 (Live v1): working app, 13 acceptance tests, deployed on Render.
+- Milestone 3: reviewer/tester/architect agents used, abuse limits, usage counter, city/street/building, WhatsApp share, Arabic/English, hours per status; 25 acceptance tests.
