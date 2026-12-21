@@ -54,7 +54,8 @@ def test_A2_status_solar_returns_422():
     assert report("b1", "SOLAR").status_code == 422
 
 
-def test_A3_building_id_of_81_characters_returns_422():
+def test_A3_building_id_of_80_characters_ok_81_returns_422():
+    assert report("b" * 80, "EDL").status_code == 201
     assert report("b" * 81, "EDL").status_code == 422
 
 
@@ -112,7 +113,7 @@ def test_A9_page_shows_status_time_and_three_buttons():
     assert page.headers["content-type"].startswith("text/html")
     html = page.text
     assert "10/12/2026" in html
-    assert "EDL" in html
+    assert '<div class="status EDL">EDL</div>' in html  # the large status text, not a button
     assert "08:00" in html
     assert html.count("<button") == 3
     for label in ("EDL", "Generator", "No power"):
