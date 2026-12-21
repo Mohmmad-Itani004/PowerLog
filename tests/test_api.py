@@ -186,8 +186,12 @@ def test_A14_usage_counts_survive_midnight_and_hide_names():
     assert s["total_reports"] == 4
     assert s["total_buildings"] == 2
     assert s["active_days"] == 2
+    assert s["per_day"] == [
+        {"day": "2026-12-09", "buildings": 2, "reports": 3},
+        {"day": "2026-12-10", "buildings": 1, "reports": 1},
+    ]
     page = client.get("/stats").text
-    assert "09/12/2026" in page
+    assert "<td>09/12/2026</td><td>2</td><td>3</td>" in page
     assert "b1" not in page and "b2" not in page
 
 
@@ -214,6 +218,10 @@ def test_A16_ten_reports_per_minute_per_client():
     assert report("b1", "EDL", ip="5.6.7.8").status_code == 201
     at(8, 1)
     assert report("b1", "EDL", ip="1.2.3.4").status_code == 201
+    at(9)  # no X-Forwarded-For: the connection address counts
+    for _ in range(10):
+        assert report("b1", "EDL").status_code == 201
+    assert report("b1", "EDL").status_code == 429
 
 
 def test_A17_five_hundred_reports_per_building_per_day():
