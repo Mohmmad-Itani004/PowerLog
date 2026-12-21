@@ -11,7 +11,7 @@ All times are Beirut time and returned as ISO 8601 with offset (e.g. 2026-12-10T
 
 R1  POST /buildings/{building_id}/reports stores {status}. Returns 201 and the report
     with an id (1, 2, 3...) and the server time it was received.
-R2  building_id: 1-30 characters, letters, digits or "-" only. status: exactly EDL,
+R2  building_id: 1-80 characters, letters, digits or "-" only. status: exactly EDL,
     GENERATOR or NONE (upper case). Anything else returns 422.
 R3  GET /buildings/{building_id}/status returns the current status (the latest report)
     and "since": the time the status last changed. A building with no reports today
@@ -30,12 +30,16 @@ R6  Reports are saved in a database, so they survive the app restarting, sleepin
 R7  GET /stats (page) and GET /stats.json show usage counts: total reports, number of
     different buildings, days with reports, and reports and buildings per day. The counts
     are not cleared at midnight, and building names are never shown (no personal data).
+R8  The home page asks for city, street and building name; together they make the
+    building's code "city--street--building" (lower case, spaces become "-"), so two
+    buildings with the same name on different streets get different pages. The building
+    page shows the building name as its heading and "Street · City" under it.
 
 ## Acceptance criteria
 
 A1  Empty store, POST {EDL} to b1 -> 201, id 1, and GET /buildings/b1/status -> EDL.
 A2  status "SOLAR" -> 422.
-A3  building_id of 31 characters -> 422.
+A3  building_id of 81 characters -> 422.
 A4  GET /buildings/nope/status -> 404.
 A5  After EDL at 08:00 and NONE at 10:00: status -> NONE, since 10:00.
 A6  After EDL at 08:00, EDL at 09:00, NONE at 10:00: timeline -> [EDL 08:00, NONE 10:00],
@@ -55,6 +59,9 @@ A13 After EDL at 08:00 and EDL again at 09:00: at 11:05 the page shows "since 08
 A14 After 3 reports from b1 and b2 on 09/12/2026 and 1 from b1 on 10/12/2026: on 10/12
     GET /stats.json -> total_reports 4, total_buildings 2, active_days 2, and GET /stats
     shows "09/12/2026" but never "b1" or "b2".
+A15 GET / has inputs for city, street and building name. After EDL for
+    "beirut--hamra-street--ghalayini-building", its page has the heading
+    "Ghalayini Building" and shows "Hamra Street · Beirut".
 
 ## Not in version 1
 Outage prediction, notifications, user accounts, multiple buildings per user,

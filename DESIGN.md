@@ -33,9 +33,11 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
   deleted, so history starts fresh at midnight (R4, A10).
 
 ## 2. Screens
-- `/` (home): a box to type the building's name and open its page; a link to the `demo` building.
-  The name is turned into a valid code (lower case, spaces become "-", other characters removed),
-  so "Ghalayini Building" and "ghalayini building" open the same page.
+- `/` (home, R8): three boxes, city, street and building name, and a link to the `demo` building.
+  Each part is turned into a code part (lower case, spaces become "-", other characters
+  removed, at most 25 characters) and joined with "--": `beirut--hamra-street--ghalayini-building`.
+  The building page splits the code back into "Ghalayini Building" and "Hamra Street · Beirut".
+  Older codes without "--" still work and keep the heading "Building <code>".
 - `/buildings/{id}` (R5, phone first): today's date (dd/mm/yyyy), current status in large
   text, "since" time, today's history, three large buttons (EDL / Generator / No power).
   Shows "Last report N min ago" and a warning after 2 hours without a report.
@@ -58,7 +60,7 @@ Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
 ## 4. File layout
 ```
 powerlog/main.py      app, store, clock, HTML pages
-tests/test_api.py     one test per acceptance criterion (A1-A14)
+tests/test_api.py     one test per acceptance criterion (A1-A15)
 requirements.txt      fastapi, uvicorn, httpx, pytest, tzdata, psycopg[binary]
 pytest.ini            lets tests import the powerlog package
 ```
@@ -67,12 +69,13 @@ pytest.ini            lets tests import the powerlog package
 | Req | Design part |
 | :--- | :--- |
 | R1 | `POST /buildings/{id}/reports`, Report model, id counter |
-| R2 | Path pattern `^[A-Za-z0-9-]{1,30}$`, status `Literal` -> 422 |
+| R2 | Path pattern `^[A-Za-z0-9-]{1,80}$`, status `Literal` -> 422 |
 | R3 | `GET .../status`, "since" = time of the latest change |
 | R4 | `GET .../timeline`, today's changes; earlier days deleted at midnight |
 | R5 | `GET /buildings/{id}` HTML page, meta refresh 30 s, 3 buttons |
 | R6 | `reports` table in Postgres (Neon) via `DATABASE_URL`; SQLite locally |
 | R7 | `usage_counts` table; `GET /stats` page and `GET /stats.json` |
+| R8 | Home page fields city / street / building; `building_title()` for the heading |
 
 ## 6. Open questions answered / later
 - Storage (open question 2): first in memory, but Render's free plan erased it whenever the app
