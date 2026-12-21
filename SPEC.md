@@ -1,4 +1,4 @@
-# PowerLog - SPEC (Milestone 1 draft)
+# PowerLog - SPEC
 
 PowerLog lets university students who live in apartment buildings in Beirut share
 their building's current power status and see it at a glance.
@@ -30,16 +30,27 @@ R6  Reports are saved in a database, so they survive the app restarting, sleepin
 R7  GET /stats (page) and GET /stats.json show usage counts: total reports, number of
     different buildings, days with reports, and reports and buildings per day. The counts
     are not cleared at midnight, and building names are never shown (no personal data).
+    Usage is stored with a SHA-256 hash of the building code, never the code itself.
+    At most 200 different buildings are counted per day; reports for further new buildings
+    that day are still saved, but not counted.
 R8  The home page asks for city, street and building name; together they make the
     building's code "city--street--building" (lower case, spaces become "-"), so two
     buildings with the same name on different streets get different pages. The building
     page shows the building name as its heading and "Street · City" under it.
+R9  Limits against abuse. There are no accounts, so a client is its IP address: the first
+    address in the X-Forwarded-For header, otherwise the connection's address.
+    - A client may send at most 10 reports per minute.
+    - A building accepts at most 500 reports per day (Beirut).
+    Over a limit, POST returns 429 with a message that says which limit was reached and
+    when to try again, and nothing is stored; the building page shows that message.
+    At most 50,000 reports are kept per building (that building's oldest are dropped), so
+    one building's reports never remove another building's reports.
 
 ## Acceptance criteria
 
 A1  Empty store, POST {EDL} to b1 -> 201, id 1, and GET /buildings/b1/status -> EDL.
 A2  status "SOLAR" -> 422.
-A3  building_id of 81 characters -> 422.
+A3  building_id of 80 characters -> 201; building_id of 81 characters -> 422.
 A4  GET /buildings/nope/status -> 404.
 A5  After EDL at 08:00 and NONE at 10:00: status -> NONE, since 10:00.
 A6  After EDL at 08:00, EDL at 09:00, NONE at 10:00: timeline -> [EDL 08:00, NONE 10:00],
@@ -48,7 +59,8 @@ A7  After NONE at 23:30 yesterday and EDL at 07:00 today: timeline -> [EDL 07:00
 A8  Reports for b1 and b2 are separate: after EDL for b1 and NONE for b2,
     b1 status -> EDL and b2 status -> NONE.
 A9  On 10/12/2026, after EDL for b1 at 08:00: GET /buildings/b1 -> 200 HTML that shows
-    "10/12/2026", "EDL" and "08:00" and has three report buttons (EDL, Generator, No power).
+    "10/12/2026", EDL as the current status (the large status text, not only a button),
+    "08:00", and has three report buttons (EDL, Generator, No power).
 A10 After EDL for b1 at 23:30 yesterday: today GET /buildings/b1/status -> 404 and the
     timeline -> [] (yesterday's reports are deleted at midnight).
 A11 After EDL for b1 at 08:00, the app restarts (new connection to the same database):
@@ -63,11 +75,25 @@ A15 GET / has inputs for city, street and building name. After EDL for
     "beirut--hamra-street--ghalayini-building", its page has the heading
     "Ghalayini Building" and shows "Hamra Street · Beirut".
 
+A16 Client 1.2.3.4 (X-Forwarded-For "1.2.3.4, 10.0.0.1") sends 10 reports for b1 at 08:00
+    -> all 201; an 11th at 08:00 -> 429 with a message containing "Too many reports", and
+    GET /stats.json -> total_reports 10. Client 5.6.7.8 at 08:00 -> 201. Client 1.2.3.4
+    at 08:01 -> 201.
+A17 On 10/12, 500 reports for b1 (from different clients) -> all 201; the 501st -> 429 with
+    a message containing "500 reports today". A report for b2 -> 201. On 11/12 a report
+    for b1 -> 201.
+A18 After EDL for b2 at 07:00 and 500 reports for b1 at 08:00: b2 status -> EDL since
+    07:00, and b2's timeline -> [EDL 07:00].
+A19 After a report for b1, the usage table holds the SHA-256 hash of "b1" and nowhere
+    the text "b1".
+A20 On 10/12, one report for each of 201 different buildings -> all 201; GET /stats.json
+    -> total_buildings 200, and the 201st building's status -> its reported status.
+
 ## Not in version 1
 Outage prediction, notifications, user accounts, multiple buildings per user,
 smart-meter hardware.
 
-## Open questions (for the architect) - answered in DESIGN.md
+## Open questions - answered in DESIGN.md
 - How do tests control "now" (needed for A5-A7)? A clock that tests can set.
-- In-memory store or SQLite? (10 users, a few buildings.)
-- How do the page's buttons send R1's JSON request (small script) without leaving the page?
+- Where are reports stored? Postgres on Neon online, SQLite locally and in tests (R6).
+- How do the page's buttons send R1's JSON request without leaving the page? A small script.
