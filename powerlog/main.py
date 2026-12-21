@@ -22,7 +22,6 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 BEIRUT = ZoneInfo("Asia/Beirut")
-MAX_REPORTS_PER_BUILDING = 50_000  # R9: oldest reports of that building are dropped
 MAX_REPORTS_PER_CLIENT_PER_MIN = 10  # R9
 MAX_REPORTS_PER_BUILDING_PER_DAY = 500  # R9
 MAX_COUNTED_BUILDINGS_PER_DAY = 200  # R7: usage rows per day, so the table stays small
@@ -228,14 +227,6 @@ def save_report(building_id: str, status: str, client: str = "local") -> Report:
             (building_id, status, iso(t), day),
         ).fetchone()
         times.append(t)
-        # R9: keep at most MAX_REPORTS_PER_BUILDING reports of this building (never touches others)
-        oldest_kept = db.execute(
-            _sql("SELECT id FROM reports WHERE building_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?"),
-            (building_id, MAX_REPORTS_PER_BUILDING - 1),
-        ).fetchone()
-        if oldest_kept:
-            db.execute(_sql("DELETE FROM reports WHERE building_id = ? AND id < ?"),
-                       (building_id, oldest_kept[0]))
         _count_usage(db, day, building_hash(building_id))
     return Report(id=row[0], building_id=building_id, status=status, reported_at=t)
 

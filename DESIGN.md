@@ -27,8 +27,9 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
   front of the app; otherwise the connection address) may send 10 reports per minute, kept in
   memory as the times of its accepted reports in the last minute. A building accepts 500
   reports per Beirut day, counted in the `reports` table. Over a limit: 429 with a message,
-  nothing stored. At most 50,000 reports are kept per building (that building's oldest are
-  dropped, never another building's).
+  nothing stored. Limits only refuse new reports; nothing already stored is deleted early
+  (no global or per-building report cap is needed: the daily limit and the midnight prune
+  already bound each building).
 - **Usage counts** (R7): table `usage_daily (day, building_hash, reports)`, one row per building
   per day, keyed by the SHA-256 hash of the building code (the code is effectively a home
   address, so it is not kept). Updated on every report and never cleared at midnight. At most
