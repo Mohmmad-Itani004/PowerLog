@@ -44,11 +44,18 @@ R9  Limits against abuse. There are no accounts, so a client is its IP address: 
     Over a limit, POST returns 429 with a message that says which limit was reached and
     when to try again, and nothing is stored; the building page shows that message.
     Limits only refuse new reports; one building's reports never remove another building's.
-R10 The building page has a "Share on WhatsApp" button: a link to https://wa.me/?text=
-    followed by the URL-encoded message "Is the power on in our building? Live status on
-    PowerLog: <building page URL>". The building page URL uses the address the page was
-    opened with (https when Render's proxy sends X-Forwarded-Proto https).
-    It opens in a new tab and is not a report button.
+R10 The building page has three share buttons, none of them a report button:
+    - "Share on WhatsApp": a link to https://wa.me/?text= followed by the URL-encoded
+      message "Is the power on in our building? Live status on PowerLog: <building page
+      URL>". It opens in a new tab.
+    - "Copy link": copies the building page URL to the clipboard and then shows
+      "Link copied ✓". If copying fails, the page shows the link in a box so the user can
+      copy it by hand.
+    - "Share…": opens the phone's share menu (navigator.share) with the same message and
+      URL. It is hidden unless the browser supports navigator.share.
+    The building page URL uses the address the page was opened with (https when Render's
+    proxy sends X-Forwarded-Proto https). Arabic: "شارك على واتساب", "نسخ الرابط",
+    "تم نسخ الرابط ✓", "مشاركة…".
 R11 Every page (home, building, stats, invalid-code page) is in English or Arabic, with a
     switch link: "عربي" on English pages, "English" on Arabic pages. ?lang=ar or ?lang=en
     chooses the language and remembers it in a cookie "lang"; without ?lang the cookie
@@ -117,8 +124,12 @@ A20 On 10/12, one report for each of 201 different buildings -> all 201; GET /st
     -> total_buildings 200, and the 201st building's status -> its reported status.
 A21 GET http://testserver/buildings/b1 has a link "Share on WhatsApp" to
     "https://wa.me/?text=Is%20the%20power%20on%20in%20our%20building%3F%20Live%20status%20on%20PowerLog%3A%20http%3A%2F%2Ftestserver%2Fbuildings%2Fb1"
-    that opens in a new tab, and still exactly three report buttons. With the header
-    X-Forwarded-Proto "https" the link contains "https%3A%2F%2Ftestserver%2Fbuildings%2Fb1".
+    that opens in a new tab, a "Copy link" button for "http://testserver/buildings/b1"
+    that says "Link copied ✓" after copying, a "Share…" button that is hidden, and still
+    exactly three report buttons. With the header X-Forwarded-Proto "https" the WhatsApp
+    link contains "https%3A%2F%2Ftestserver%2Fbuildings%2Fb1" and the Copy link button is
+    for "https://testserver/buildings/b1". With ?lang=ar the page has "نسخ الرابط",
+    "تم نسخ الرابط ✓" and "مشاركة…".
 A22 After EDL for b1 at 08:00, GET /buildings/b1?lang=ar -> 200 HTML with lang="ar" and
     dir="rtl", the large status "كهرباء الدولة", three report buttons "كهرباء الدولة",
     "موتير", "ما في كهرباء", "شو وضع الكهرباء هلّق؟", and a cookie lang=ar. Then
