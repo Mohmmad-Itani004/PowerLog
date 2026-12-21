@@ -437,7 +437,7 @@ async def friendly_validation_error(request: Request, exc: RequestValidationErro
     body = """
   <h1>That building code is not valid</h1>
   <div class="card">
-    <p>Building codes can only use letters, digits and "-" (up to 30 characters).</p>
+    <p>Building codes can only use letters, digits and "-" (up to 80 characters).</p>
     <p><a href="/">Go back and type your building's name</a></p>
   </div>"""
     return HTMLResponse(_page("PowerLog - invalid code", body), status_code=422)
