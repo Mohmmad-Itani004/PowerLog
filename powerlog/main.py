@@ -545,7 +545,7 @@ def building_page(building_id: BuildingId) -> str:
           throw new Error("status " + r.status);  // any other failure: show the red banner (R5)
         }} catch (e) {{
           document.getElementById("offline").hidden = false;
-          document.getElementById("msg").textContent = "No connection: your report was not sent. Try again.";
+          document.getElementById("msg").textContent = "Your report was not sent. Try again.";
         }}
       }});
     }});
