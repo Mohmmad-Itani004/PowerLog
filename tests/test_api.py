@@ -1,4 +1,4 @@
-"""One test per acceptance criterion in SPEC.md (A1-A20).
+"""One test per acceptance criterion in SPEC.md (A1-A21).
 
 Expected values are copied from SPEC.md, never from the code.
 The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
@@ -267,3 +267,16 @@ def test_A20_at_most_200_buildings_counted_per_day():
         assert report(f"b{i}", "GENERATOR", ip=many_ip(i)).status_code == 201
     assert client.get("/stats.json").json()["total_buildings"] == 200
     assert client.get("/buildings/b200/status").json()["status"] == "GENERATOR"
+
+
+def test_A21_share_on_whatsapp_link():
+    html = client.get("http://testserver/buildings/b1").text
+    link = ("https://wa.me/?text=Is%20the%20power%20on%20in%20our%20building%3F%20Live%20status"
+            "%20on%20PowerLog%3A%20http%3A%2F%2Ftestserver%2Fbuildings%2Fb1")
+    tag = re.search(r'<a [^>]*href="https://wa\.me/[^>]*>Share on WhatsApp</a>', html)
+    assert tag, "no Share on WhatsApp link"
+    assert f'href="{link}"' in tag.group(0)
+    assert 'target="_blank"' in tag.group(0)
+    assert html.count("<button") == 3
+    html = client.get("/buildings/b1", headers={"X-Forwarded-Proto": "https"}).text
+    assert "https%3A%2F%2Ftestserver%2Fbuildings%2Fb1" in html

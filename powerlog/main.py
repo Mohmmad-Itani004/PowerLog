@@ -13,6 +13,7 @@ from datetime import datetime
 from html import escape
 from threading import Lock
 from typing import Annotated, Callable, Literal
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Path, Request
@@ -396,6 +397,8 @@ PAGE_STYLE = """
   input { font-size: 1.1rem; padding: .8rem; width: 100%; box-sizing: border-box;
           border: 1px solid #c9ced8; border-radius: 10px; margin-bottom: .7rem; }
   a { color: #1f5fbf; }
+  a.share { display: block; text-align: center; font-size: 1.1rem; padding: .9rem; border-radius: 12px;
+            background: #1f8f4e; color: #fff; font-weight: 700; text-decoration: none; }
 """
 
 
@@ -480,10 +483,23 @@ def home() -> str:
     return _page("PowerLog", body)
 
 
+SHARE_TEXT = "Is the power on in our building? Live status on PowerLog: "
+
+
+def share_link(request: Request, building_id: str) -> str:
+    """R10: wa.me link whose text is SHARE_TEXT + this building page's URL (already HTML-escaped).
+    Render's proxy talks plain http to the app, so the scheme comes from X-Forwarded-Proto."""
+    scheme = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+    if scheme not in ("http", "https"):
+        scheme = request.url.scheme
+    page_url = f"{scheme}://{request.url.netloc}/buildings/{building_id}"
+    return escape("https://wa.me/?text=" + quote(SHARE_TEXT + page_url, safe=""))
+
+
 @app.get("/buildings/{building_id}", response_class=HTMLResponse)
-def building_page(building_id: BuildingId) -> str:
-    """R5: phone page with today's date, current status, since, today's history and 3 report buttons."""
-    bid = escape(building_id)
+def building_page(building_id: BuildingId, request: Request) -> str:
+    """R5: phone page with today's date, current status, since, today's history and 3 report buttons.
+    R10: a Share on WhatsApp link."""
     title, where = building_title(building_id)
     changes = changes_for(building_id)
     if changes:
@@ -521,6 +537,8 @@ def building_page(building_id: BuildingId) -> str:
     <div class="buttons">{buttons}</div>
     <p id="msg" class="muted"></p>
   </div>
+  <div class="card"><a class="share" href="{share_link(request, building_id)}" target="_blank"
+    rel="noopener">Share on WhatsApp</a></div>
   <div class="card"><b>Today's history ({today})</b><ul>{history}</ul>
     <p class="muted">History is cleared every night at midnight.</p></div>
   <p class="muted"><a href="/">Change building</a> &middot; refreshes every 30 s</p>
