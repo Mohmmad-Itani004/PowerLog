@@ -9,7 +9,7 @@ a student reports EDL / GENERATOR / NONE for their building with one tap, and
 everyone in that building sees the current status, when it last changed, and
 today's timeline.
 
-- `SPEC.md`: the requirements (R1-R7) and acceptance criteria (A1-A14). Source of truth.
+- `SPEC.md`: the requirements (R1-R8) and acceptance criteria (A1-A15). Source of truth.
 - `DESIGN.md`: data model, screens, API and file layout (the architect's output).
 - `powerlog/main.py`: the FastAPI app. `tests/test_api.py`: one test per criterion.
 - `.claude/agents/`: the one-page pitch (`pitch.pdf`) and the three agents: architect
@@ -26,14 +26,14 @@ Live on Render (free plan): https://powerlog-8rcm.onrender.com, redeployed on ev
 python -m venv .venv
 .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m pytest -q                 # 14 passed
+python -m pytest -q                 # 15 passed
 uvicorn powerlog.main:app --reload  # http://127.0.0.1:8000
 ```
 
 ## Rules
 - Build only what SPEC.md asks for. Anything else goes under "Not in version 1".
 - Plan first (architect agent -> DESIGN.md), then code.
-- One test per acceptance criterion, named test_A1_..., test_A14_...; expected values
+- One test per acceptance criterion, named test_A1_..., test_A15_...; expected values
   come from SPEC.md, never from the code. If a test fails, fix the code, not the test.
 - Escape any user text shown in HTML.
 - Small commits with clear messages; push at the end of every work session.

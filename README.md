@@ -18,7 +18,7 @@ night at midnight. See [`.claude/agents/pitch.pdf`](.claude/agents/pitch.pdf).
 ## Live product
 **https://powerlog-8rcm.onrender.com**
 
-Open it on a phone or laptop, type your building's name (or open the demo building),
+Open it on a phone or laptop, type your city, street and building name (or open the demo building),
 and tap EDL / Generator / No power. Usage counts (no names): `/stats`.
 
 > Free hosting note: the app sleeps after 15 minutes without visitors; the first visit
@@ -30,7 +30,7 @@ and tap EDL / Generator / No power. Usage counts (no names): `/stats`.
 python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m pytest -q                 # 14 tests, one per acceptance criterion (A1-A14)
+python -m pytest -q                 # 15 tests, one per acceptance criterion (A1-A15)
 uvicorn powerlog.main:app --reload  # then open http://127.0.0.1:8000
 ```
 
@@ -45,14 +45,14 @@ New -> Web Service -> connect this repo, then:
 ## Repository
 | Path | What it is |
 | :--- | :--- |
-| `SPEC.md` | Requirements (R1-R7) and acceptance criteria (A1-A14) |
+| `SPEC.md` | Requirements (R1-R8) and acceptance criteria (A1-A15) |
 | `DESIGN.md` | Data model, screens, API, file layout |
 | `powerlog/main.py` | The app (FastAPI) |
 | `CLAUDE.md` | Instructions for Claude Code |
 | `.claude/agents/` | The 4 Milestone 1 deliverables: `pitch.pdf` and the architect, tester and reviewer agents |
-| `tests/` | `test_api.py`: one test per acceptance criterion (A1-A14) |
+| `tests/` | `test_api.py`: one test per acceptance criterion (A1-A15) |
 | `AI_USE.md` | AI usage log |
 
 ## Status
 - Milestone 1: pitch, SPEC draft, CLAUDE.md, AI_USE.md and 3 agent drafts.
-- Milestone 2 (Live v1): working app, 14 acceptance tests, deployed on Render.
+- Milestone 2 (Live v1): working app, 15 acceptance tests, deployed on Render.
