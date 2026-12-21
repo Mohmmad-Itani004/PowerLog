@@ -61,6 +61,9 @@ TEXT = {
         "report_now": "Report the power now",
         "share": "Share on WhatsApp",
         "share_text": "Is the power on in our building? Live status on PowerLog: ",
+        "copy_link": "Copy link",
+        "link_copied": "Link copied ✓",
+        "share_native": "Share…",
         "history": "Today's history ({today})",
         "no_changes": "No changes today",
         "history_cleared": "History is cleared every night at midnight.",
@@ -105,6 +108,9 @@ TEXT = {
         "report_now": "شو وضع الكهرباء هلّق؟",
         "share": "شارك على واتساب",
         "share_text": "هل الكهرباء موجودة في مبنانا؟ الوضع المباشر على PowerLog: ",
+        "copy_link": "نسخ الرابط",
+        "link_copied": "تم نسخ الرابط ✓",
+        "share_native": "مشاركة…",
         "history": "سجل اليوم ({today})",
         "no_changes": "لا تغييرات اليوم",
         "history_cleared": "يُمسح السجل كل ليلة عند منتصف الليل.",
@@ -521,6 +527,10 @@ PAGE_STYLE = """
   a { color: #1f5fbf; }
   a.share { display: block; text-align: center; font-size: 1.1rem; padding: .9rem; border-radius: 12px;
             background: #1f8f4e; color: #fff; font-weight: 700; text-decoration: none; }
+  .share-row { display: grid; gap: .7rem; }
+  a.share.other { background: #1f5fbf; }
+  a[hidden], input[hidden] { display: none; }
+  #copy-box { margin: 0; }
 """
 
 
@@ -622,14 +632,19 @@ def home(request: Request) -> HTMLResponse:
     return _html(request, lang, "PowerLog", body)
 
 
-def share_link(request: Request, building_id: str, lang: str = "en") -> str:
-    """R10: wa.me link whose text is the share message + this building page's URL (already HTML-escaped).
+def page_url(request: Request, building_id: str) -> str:
+    """R10: this building page's URL as the user opened it (not escaped).
     Render's proxy talks plain http to the app, so the scheme comes from X-Forwarded-Proto."""
     scheme = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
     if scheme not in ("http", "https"):
         scheme = request.url.scheme
-    page_url = f"{scheme}://{request.url.netloc}/buildings/{building_id}"
-    return escape("https://wa.me/?text=" + quote(TEXT[lang]["share_text"] + page_url, safe=""))
+    return f"{scheme}://{request.url.netloc}/buildings/{building_id}"
+
+
+def share_link(request: Request, building_id: str, lang: str = "en") -> str:
+    """R10: wa.me link whose text is the share message + this building page's URL (already HTML-escaped)."""
+    url = page_url(request, building_id)
+    return escape("https://wa.me/?text=" + quote(TEXT[lang]["share_text"] + url, safe=""))
 
 
 def _js(text: str) -> str:
@@ -671,6 +686,7 @@ def building_page(building_id: BuildingId, request: Request) -> HTMLResponse:
         f'<button class="{code}" data-status="{code}">{label}</button>'
         for code, label in labels.items()
     )
+    url = escape(page_url(request, building_id))  # R10: Copy link and Share…
     body = f"""
   <div id="offline" class="offline" hidden>{t["offline"]}</div>
   <h1>{title}</h1>
@@ -682,8 +698,15 @@ def building_page(building_id: BuildingId, request: Request) -> HTMLResponse:
     <div class="buttons">{buttons}</div>
     <p id="msg" class="muted"></p>
   </div>
-  <div class="card"><a class="share" href="{share_link(request, building_id, lang)}" target="_blank"
-    rel="noopener">{t["share"]}</a></div>
+  <div class="card share-row">
+    <a class="share" href="{share_link(request, building_id, lang)}" target="_blank"
+      rel="noopener">{t["share"]}</a>
+    <a id="copy" class="share other" role="button" href="{url}"
+      data-done="{t["link_copied"]}">{t["copy_link"]}</a>
+    <input id="copy-box" readonly value="{url}" hidden>
+    <a id="native-share" class="share other" role="button" href="{url}" hidden
+      data-title="{escape(f"PowerLog - {building_id}")}" data-text="{escape(t["share_text"])}">{t["share_native"]}</a>
+  </div>
   <div class="card"><b>{t["history"].format(today=today)}</b><ul>{history}</ul>
     <p class="muted">{t["history_cleared"]}</p></div>
   <p class="muted"><a href="/">{t["change_building"]}</a> &middot; {t["refreshes"]}</p>
@@ -710,6 +733,32 @@ def building_page(building_id: BuildingId, request: Request) -> HTMLResponse:
         }}
       }});
     }});
+    // R10: Copy link; if the clipboard is missing or refuses, show the link to copy by hand.
+    const copy = document.getElementById("copy");
+    copy.addEventListener("click", async function (e) {{
+      e.preventDefault();
+      try {{
+        await navigator.clipboard.writeText(copy.href);
+        const label = copy.textContent;
+        copy.textContent = copy.dataset.done;
+        setTimeout(function () {{ copy.textContent = label; }}, 3000);
+      }} catch (err) {{
+        const box = document.getElementById("copy-box");
+        box.hidden = false;
+        box.focus();
+        box.select();
+      }}
+    }});
+    // R10: Share… only where the browser has a share menu.
+    const share = document.getElementById("native-share");
+    if (navigator.share) {{
+      share.hidden = false;
+      share.addEventListener("click", function (e) {{
+        e.preventDefault();
+        navigator.share({{title: share.dataset.title, text: share.dataset.text, url: share.href}})
+          .catch(function () {{}});  // the user closed the menu
+      }});
+    }}
     // Refresh every 30 s; if the server cannot be reached, keep the page and show a warning.
     setInterval(async function () {{
       try {{

@@ -280,9 +280,21 @@ def test_A21_share_on_whatsapp_link():
     assert tag, "no Share on WhatsApp link"
     assert f'href="{link}"' in tag.group(0)
     assert 'target="_blank"' in tag.group(0)
+    copy = re.search(r'<a [^>]*>Copy link</a>', html)
+    assert copy, "no Copy link button"
+    assert 'href="http://testserver/buildings/b1"' in copy.group(0)
+    assert 'Link copied ✓' in copy.group(0)
+    share = re.search(r'<a [^>]*>Share…</a>', html)
+    assert share, "no Share… button"
+    assert re.search(r"\shidden[\s>=]", share.group(0)), "Share… must be hidden by default"
     assert html.count("<button") == 3
     html = client.get("/buildings/b1", headers={"X-Forwarded-Proto": "https"}).text
     assert "https%3A%2F%2Ftestserver%2Fbuildings%2Fb1" in html
+    copy = re.search(r'<a [^>]*>Copy link</a>', html)
+    assert copy and 'href="https://testserver/buildings/b1"' in copy.group(0)
+    html = client.get("/buildings/b1?lang=ar").text
+    for text in ("نسخ الرابط", "تم نسخ الرابط ✓", "مشاركة…"):
+        assert text in html
 
 
 def visible_text(html):
