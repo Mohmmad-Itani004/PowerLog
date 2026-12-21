@@ -1,4 +1,4 @@
-"""One test per acceptance criterion in SPEC.md (A1-A15).
+"""One test per acceptance criterion in SPEC.md (A1-A20).
 
 Expected values are copied from SPEC.md, never from the code.
 The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
@@ -29,8 +29,14 @@ def at(hour, minute=0, day=TODAY[2]):
     main.set_clock(lambda: t)
 
 
-def report(building, status):
-    return client.post(f"/buildings/{building}/reports", json={"status": status})
+def report(building, status, ip=None):
+    headers = {"X-Forwarded-For": ip} if ip else {}
+    return client.post(f"/buildings/{building}/reports", json={"status": status}, headers=headers)
+
+
+def many_ip(i):
+    """A different client address for each i (so R9's per-client limit is not reached)."""
+    return f"10.{i // 65536 % 256}.{i // 256 % 256}.{i % 256}"
 
 
 def test_A1_post_returns_201_id_1_and_status_is_edl():
@@ -179,3 +185,41 @@ def test_A15_city_street_and_building_name():
     page = client.get(f"/buildings/{code}").text
     assert "<h1>Ghalayini Building</h1>" in page
     assert "Hamra Street &middot; Beirut" in page
+
+
+def test_A16_ten_reports_per_minute_per_client():
+    at(8)
+    for _ in range(10):
+        assert report("b1", "EDL", ip="1.2.3.4, 10.0.0.1").status_code == 201
+    r = report("b1", "EDL", ip="1.2.3.4, 10.0.0.1")
+    assert r.status_code == 429
+    assert "Too many reports" in r.json()["detail"]
+    assert client.get("/stats.json").json()["total_reports"] == 10
+    assert report("b1", "EDL", ip="5.6.7.8").status_code == 201
+    at(8, 1)
+    assert report("b1", "EDL", ip="1.2.3.4").status_code == 201
+
+
+def test_A17_five_hundred_reports_per_building_per_day():
+    at(8)
+    for i in range(500):
+        assert report("b1", "EDL", ip=many_ip(i)).status_code == 201
+    r = report("b1", "EDL", ip="9.9.9.9")
+    assert r.status_code == 429
+    assert "500 reports today" in r.json()["detail"]
+    assert report("b2", "EDL", ip="9.9.9.9").status_code == 201
+    at(8, day=11)
+    assert report("b1", "EDL", ip="9.9.9.9").status_code == 201
+
+
+def test_A18_one_building_never_removes_another_buildings_reports():
+    at(7)
+    report("b2", "EDL")
+    at(8)
+    for i in range(500):
+        report("b1", "NONE", ip=many_ip(i))
+    s = client.get("/buildings/b2/status").json()
+    assert s["status"] == "EDL"
+    assert s["since"] == "2026-12-10T07:00:00+02:00"
+    timeline = client.get("/buildings/b2/timeline").json()
+    assert [(e["status"], e["at"]) for e in timeline] == [("EDL", "2026-12-10T07:00:00+02:00")]

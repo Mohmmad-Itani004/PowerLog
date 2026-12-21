@@ -6,6 +6,7 @@ SQLite file. The tests use an in-memory SQLite database.
 """
 import os
 import sqlite3
+from collections import deque
 from contextlib import contextmanager
 from datetime import datetime
 from html import escape
@@ -20,7 +21,9 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 BEIRUT = ZoneInfo("Asia/Beirut")
-MAX_REPORTS = 50_000  # cap so storage cannot grow without limit
+MAX_REPORTS_PER_BUILDING = 50_000  # R9: oldest reports of that building are dropped
+MAX_REPORTS_PER_CLIENT_PER_MIN = 10  # R9
+MAX_REPORTS_PER_BUILDING_PER_DAY = 500  # R9
 STALE_AFTER_MIN = 120  # after this many minutes without a report, warn that the status may be old
 BuildingId = Annotated[str, Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9-]+$")]
 PART_SEP = "--"  # code = city--street--building (R8)
@@ -53,6 +56,10 @@ class ReportIn(BaseModel):
     status: Status
 
 
+class TooManyReports(Exception):
+    """A limit of R9 was reached; the message tells the user which one."""
+
+
 class Report(BaseModel):
     id: int
     building_id: str
@@ -64,11 +71,13 @@ _lock = Lock()
 _db_url = os.environ.get("DATABASE_URL", "sqlite:///powerlog.db")
 _sqlite: sqlite3.Connection | None = None  # one shared connection for SQLite
 _ready = False  # tables created?
+_recent: dict[str, deque] = {}  # R9: client -> times of its accepted reports in the last minute
 
 # R7: usage counts per day and building. Never cleared at midnight, holds no personal data,
 # and building names are never shown publicly (only counts).
 USAGE_TABLE = ("CREATE TABLE IF NOT EXISTS usage_counts (day TEXT NOT NULL, building_id TEXT NOT NULL, "
                "reports INTEGER NOT NULL, PRIMARY KEY (day, building_id))")
+REPORTS_INDEX = "CREATE INDEX IF NOT EXISTS reports_building ON reports (building_id, id)"
 
 
 def _is_postgres() -> bool:
@@ -96,6 +105,7 @@ def _db():
                              "building_id TEXT NOT NULL, status TEXT NOT NULL, "
                              "reported_at TEXT NOT NULL, day TEXT NOT NULL)")
                 conn.execute(USAGE_TABLE)
+                conn.execute(REPORTS_INDEX)
                 _ready = True
             yield conn
     else:
@@ -108,6 +118,7 @@ def _db():
                             "building_id TEXT NOT NULL, status TEXT NOT NULL, "
                             "reported_at TEXT NOT NULL, day TEXT NOT NULL)")
             _sqlite.execute(USAGE_TABLE)
+            _sqlite.execute(REPORTS_INDEX)
             _ready = True
         yield _sqlite
 
@@ -127,6 +138,7 @@ def reset_store() -> None:
             db.execute("DELETE FROM reports")
             db.execute("DELETE FROM sqlite_sequence WHERE name = 'reports'")
             db.execute("DELETE FROM usage_counts")
+        _recent.clear()
     set_clock(_real_clock)
 
 
@@ -139,17 +151,49 @@ def _prune(db) -> None:
     db.execute(_sql("DELETE FROM reports WHERE day < ?"), (now().date().isoformat(),))
 
 
-def save_report(building_id: str, status: str) -> Report:
-    """Store one report and return it with its id (R1, R6)."""
-    t = now()
+def _client_times(client: str, t: datetime) -> deque:
+    """R9: the client's accepted reports in the minute before t (older ones are forgotten)."""
+    if len(_recent) > 1000:  # forget clients that have been quiet for a minute
+        for key in [k for k, q in _recent.items() if not q or (t - q[-1]).total_seconds() >= 60]:
+            del _recent[key]
+    times = _recent.setdefault(client, deque())
+    while times and (t - times[0]).total_seconds() >= 60:
+        times.popleft()
+    return times
+
+
+def save_report(building_id: str, status: str, client: str = "local") -> Report:
+    """Store one report and return it with its id (R1, R6).
+    Raises TooManyReports when a limit of R9 is reached; then nothing is stored."""
     with _lock, _db() as db:
+        t = now()
+        day = t.date().isoformat()
         _prune(db)
+        times = _client_times(client, t)
+        if len(times) >= MAX_REPORTS_PER_CLIENT_PER_MIN:
+            raise TooManyReports(
+                f"Too many reports from your connection (at most {MAX_REPORTS_PER_CLIENT_PER_MIN} "
+                "per minute). Wait a minute and try again.")
+        count = db.execute(_sql("SELECT COUNT(*) FROM reports WHERE building_id = ? AND day = ?"),
+                           (building_id, day)).fetchone()[0]
+        if count >= MAX_REPORTS_PER_BUILDING_PER_DAY:
+            raise TooManyReports(
+                f"This building already has {MAX_REPORTS_PER_BUILDING_PER_DAY} reports today, "
+                "the most allowed. Try again tomorrow.")
         row = db.execute(
             _sql("INSERT INTO reports (building_id, status, reported_at, day) "
                  "VALUES (?, ?, ?, ?) RETURNING id"),
-            (building_id, status, iso(t), t.date().isoformat()),
+            (building_id, status, iso(t), day),
         ).fetchone()
-        db.execute(_sql("DELETE FROM reports WHERE id <= ?"), (row[0] - MAX_REPORTS,))
+        times.append(t)
+        # R9: keep at most MAX_REPORTS_PER_BUILDING reports of this building (never touches others)
+        oldest_kept = db.execute(
+            _sql("SELECT id FROM reports WHERE building_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?"),
+            (building_id, MAX_REPORTS_PER_BUILDING - 1),
+        ).fetchone()
+        if oldest_kept:
+            db.execute(_sql("DELETE FROM reports WHERE building_id = ? AND id < ?"),
+                       (building_id, oldest_kept[0]))
         db.execute(
             _sql("INSERT INTO usage_counts (day, building_id, reports) VALUES (?, ?, 1) "
                  "ON CONFLICT (day, building_id) DO UPDATE SET reports = usage_counts.reports + 1"),
@@ -195,10 +239,21 @@ def changes_for(building_id: str) -> list[Report]:
 
 
 # ---------- API ----------
+def client_ip(request: Request) -> str:
+    """R9: the app runs behind Render's proxy, so the client is the first X-Forwarded-For address."""
+    first = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    if first:
+        return first
+    return request.client.host if request.client else "unknown"
+
+
 @app.post("/buildings/{building_id}/reports", status_code=201)
-def add_report(building_id: BuildingId, body: ReportIn) -> dict:
-    """R1/R2: store a report and return it with its id and server time."""
-    report = save_report(building_id, body.status)
+def add_report(building_id: BuildingId, body: ReportIn, request: Request) -> dict:
+    """R1/R2: store a report and return it with its id and server time. R9: 429 over a limit."""
+    try:
+        report = save_report(building_id, body.status, client_ip(request))
+    except TooManyReports as e:
+        raise HTTPException(status_code=429, detail=str(e))
     return {"id": report.id, "building_id": report.building_id,
             "status": report.status, "reported_at": iso(report.reported_at)}
 
@@ -431,6 +486,11 @@ def building_page(building_id: BuildingId) -> str:
             body: JSON.stringify({{status: btn.dataset.status}})
           }});
           if (r.ok) {{ location.reload(); return; }}
+          if (r.status === 429) {{  // R9: a limit was reached; show the server's message
+            const data = await r.json().catch(function () {{ return {{}}; }});
+            document.getElementById("msg").textContent = data.detail || "Too many reports. Try again later.";
+            return;
+          }}
           document.getElementById("msg").textContent = "Could not send, try again.";
         }} catch (e) {{
           document.getElementById("offline").hidden = false;
