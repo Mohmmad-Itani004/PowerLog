@@ -67,6 +67,17 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
   from `X-Forwarded-Proto` (Render's proxy talks plain http to the app) or the request,
   host from the request, path `/buildings/{id}` (the id is already limited to letters,
   digits and "-"). The message has no other user text; the href is HTML-escaped.
+  Next to it, also `<a>` elements styled like buttons (`role="button"`, so the page still has
+  exactly three `<button>`s, the report buttons):
+  - **Copy link**: `href` = the same page URL (`page_url()`), `data-done` = "Link copied ✓".
+    The script stops the click, calls `navigator.clipboard.writeText(href)`, and on success
+    shows the `data-done` text for 3 s. If the clipboard is missing or refuses (e.g. plain
+    http), it shows a read-only `<input>` holding the URL, focused and selected, so the user
+    can copy it by hand. Without JavaScript the link just opens the page itself.
+  - **Share…**: rendered with `hidden`; the script removes `hidden` only if
+    `navigator.share` exists. A click calls `navigator.share({title, text, url})` with the
+    WhatsApp message text and the page URL; a cancelled share is ignored.
+  The texts live in `data-` attributes, not in the script, so they stay readable in the HTML.
 - **Today's hours** (R12): one line in the building page's status card, e.g.
   "EDL 6h 20m · Generator 3h 10m · No power 1h 05m". Each change lasts until the next change;
   the last one lasts until `now()`; time before the first report of the day is not counted.
@@ -118,6 +129,9 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
 | (R12 one status) Generator 0h 45m | موتير 0س 45د |
 | Report the power now | شو وضع الكهرباء هلّق؟ |
 | Share on WhatsApp | شارك على واتساب |
+| Copy link | نسخ الرابط |
+| Link copied ✓ | تم نسخ الرابط ✓ |
+| Share… | مشاركة… |
 | Is the power on in our building? Live status on PowerLog: | هل الكهرباء موجودة في مبنانا؟ الوضع المباشر على PowerLog: |
 | Today's history (10/12/2026) | سجل اليوم (10/12/2026) |
 | No changes today | لا تغييرات اليوم |
@@ -180,7 +194,7 @@ pytest.ini            lets tests import the powerlog package
 | R7 | `usage_daily` table (hashed codes, 200 buildings per day); `GET /stats` and `GET /stats.json` |
 | R8 | Home page fields city / street / building; `building_title()` for the heading |
 | R9 | `client_ip()`, per-client times in memory, per-building count per day, 429 `TooManyReports` |
-| R10 | `share_link()` on the building page: wa.me link with the page URL |
+| R10 | `page_url()` + `share_link()` on the building page: wa.me link, Copy link (clipboard, fallback box) and Share… (navigator.share, hidden by default) |
 | R11 | `lang_of(request)`, `lang` cookie, switch link on every HTML page, `TEXT` table, `_page(..., lang)` with `dir="rtl"` for Arabic |
 | R12 | `hours_today(changes, now())` + formatter with `TEXT` labels; one line in the building page's status card |
 
