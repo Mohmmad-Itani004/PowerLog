@@ -1,6 +1,6 @@
 """PowerLog: share your building's power status (EDL / GENERATOR / NONE).
 
-Implements SPEC.md R1-R11 following DESIGN.md. Reports are saved in a database:
+Implements SPEC.md R1-R12 following DESIGN.md. Reports are saved in a database:
 Postgres (Neon) when the DATABASE_URL environment variable is set, otherwise a local
 SQLite file. The tests use an in-memory SQLite database.
 """
@@ -56,6 +56,7 @@ TEXT = {
         "status_code": "Status code: {code} &middot; since {since}",
         "last_report": "Last report {ago} ({time})",
         "ago_now": "just now", "ago_min": "{m} min ago", "ago_hm": "{h} h {m} min ago",
+        "hours_item": "{label} {h}h {m:02d}m",
         "stale": "This may be out of date. If you know the power now, tap a button below.",
         "report_now": "Report the power now",
         "share": "Share on WhatsApp",
@@ -99,6 +100,7 @@ TEXT = {
         "status_code": "الرمز: {code} &middot; منذ {since}",
         "last_report": "آخر تحديث: {ago} ({time})",
         "ago_now": "الآن", "ago_min": "قبل {m} د", "ago_hm": "قبل {h} س {m} د",
+        "hours_item": "{label} {h}س {m}د",
         "stale": "قد تكون هذه المعلومات قديمة. إذا كنت تعرف وضع الكهرباء الآن، اضغط أحد الأزرار أدناه.",
         "report_now": "شو وضع الكهرباء هلّق؟",
         "share": "شارك على واتساب",
@@ -361,6 +363,25 @@ def ago(minutes: int, lang: str = "en") -> str:
     if minutes < 60:
         return t["ago_min"].format(m=minutes)
     return t["ago_hm"].format(h=minutes // 60, m=minutes % 60)
+
+
+def hours_today(changes: list[Report], at: datetime) -> dict[str, int]:
+    """R12: whole minutes per status today. Each change lasts until the next one, the last until
+    `at` (now); time before the first report is not counted."""
+    seconds: dict[str, float] = {}
+    for i, change in enumerate(changes):
+        end = changes[i + 1].reported_at if i + 1 < len(changes) else at
+        seconds[change.status] = seconds.get(change.status, 0) + max(0.0, (end - change.reported_at).total_seconds())
+    return {status: int(s // 60) for status, s in seconds.items()}
+
+
+def hours_line(minutes: dict[str, int], lang: str = "en") -> str:
+    """R12: e.g. 'EDL 6h 20m &middot; No power 1h 05m'; statuses with no time are left out."""
+    t = TEXT[lang]
+    return " &middot; ".join(
+        t["hours_item"].format(label=t["status"][s], h=minutes[s] // 60, m=minutes[s] % 60)
+        for s in ("EDL", "GENERATOR", "NONE") if minutes.get(s, 0) > 0
+    )
 
 
 def changes_for(building_id: str) -> list[Report]:
@@ -634,6 +655,9 @@ def building_page(building_id: BuildingId, request: Request) -> HTMLResponse:
             ago=ago(minutes, lang), time=latest.astimezone(BEIRUT).strftime("%H:%M")) + '</div>')
         if minutes >= STALE_AFTER_MIN:
             age += f'<div class="warn">{t["stale"]}</div>'
+        hours = hours_line(hours_today(changes, now()), lang)
+        if hours:
+            age += f'<div class="age hours">{hours}</div>'
         status_html = (f'<div class="status {last.status}">{labels[last.status]}</div>'
                        f'<div class="muted">{t["status_code"].format(code=last.status, since=since)}</div>{age}')
     else:

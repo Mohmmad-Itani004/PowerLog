@@ -1,4 +1,4 @@
-"""One test per acceptance criterion in SPEC.md (A1-A24).
+"""One test per acceptance criterion in SPEC.md (A1-A25).
 
 Expected values are copied from SPEC.md, never from the code.
 The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
@@ -348,3 +348,24 @@ def test_A24_arabic_age_warning_and_limit_message():
     r = report("b1", "EDL", ip="1.2.3.4")
     assert r.status_code == 429
     assert r.json()["detail"] == "بلاغات كثيرة من اتصالك (10 في الدقيقة كحد أقصى). انتظر دقيقة وحاول مجدداً."
+
+
+def test_A25_todays_hours_per_status():
+    at(7)
+    assert not re.search(r"\d+h \d\dm", visible_text(client.get("/buildings/b1").text))
+    at(8)
+    report("b1", "EDL")
+    at(8, 45)
+    summary = re.findall(r"\b(?:EDL|Generator|No power) \d+h \d\dm",
+                         visible_text(client.get("/buildings/b1").text))
+    assert summary == ["EDL 0h 45m"]  # no other status shown
+    at(10)
+    report("b1", "EDL")
+    at(14, 20)
+    report("b1", "GENERATOR")
+    at(17, 30)
+    report("b1", "NONE")
+    at(18, 35)
+    assert "EDL 6h 20m · Generator 3h 10m · No power 1h 05m" in visible_text(client.get("/buildings/b1").text)
+    assert ("كهرباء الدولة 6س 20د · موتير 3س 10د · ما في كهرباء 1س 5د"
+            in visible_text(client.get("/buildings/b1?lang=ar").text))
