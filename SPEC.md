@@ -27,6 +27,9 @@ R5  GET /buildings/{building_id} is an HTML page for phones: today's date (dd/mm
     report fails (the page keeps the last known status instead of breaking).
 R6  Reports are saved in a database, so they survive the app restarting, sleeping or
     being redeployed.
+R7  GET /stats (page) and GET /stats.json show usage counts: total reports, number of
+    different buildings, days with reports, and reports and buildings per day. The counts
+    are not cleared at midnight, and building names are never shown (no personal data).
 
 ## Acceptance criteria
 
@@ -49,6 +52,9 @@ A11 After EDL for b1 at 08:00, the app restarts (new connection to the same data
 A12 POST {} (status missing) -> 422, and nothing is stored (GET status -> 404).
 A13 After EDL at 08:00 and EDL again at 09:00: at 11:05 the page shows "since 08:00",
     "Last report 2 h 5 min ago (09:00)" and "This may be out of date".
+A14 After 3 reports from b1 and b2 on 09/12/2026 and 1 from b1 on 10/12/2026: on 10/12
+    GET /stats.json -> total_reports 4, total_buildings 2, active_days 2, and GET /stats
+    shows "09/12/2026" but never "b1" or "b2".
 
 ## Not in version 1
 Outage prediction, notifications, user accounts, multiple buildings per user,

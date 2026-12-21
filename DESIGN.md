@@ -24,6 +24,9 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
   **Postgres on Neon** (free, no expiry) when `DATABASE_URL` is set, otherwise a local
   **SQLite** file; tests use in-memory SQLite. The same SQL runs on both.
   At most 50,000 reports are kept (oldest dropped) so storage cannot grow without limit.
+- **Usage counts** (R7): table `usage_counts (day, building_id, reports)`, one row per building
+  per day, updated on every report and never cleared at midnight. `/stats` shows only totals
+  and per-day counts, never building names.
 - A **change** is a report whose status differs from the previous report of the same building.
   "since" (R3) and the timeline (R4) are both computed from the changes.
 - **Daily reset:** before every read or write, reports from earlier days (Beirut date) are
@@ -55,7 +58,7 @@ Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
 ## 4. File layout
 ```
 powerlog/main.py      app, store, clock, HTML pages
-tests/test_api.py     one test per acceptance criterion (A1-A13)
+tests/test_api.py     one test per acceptance criterion (A1-A14)
 requirements.txt      fastapi, uvicorn, httpx, pytest, tzdata, psycopg[binary]
 pytest.ini            lets tests import the powerlog package
 ```
@@ -69,6 +72,7 @@ pytest.ini            lets tests import the powerlog package
 | R4 | `GET .../timeline`, today's changes; earlier days deleted at midnight |
 | R5 | `GET /buildings/{id}` HTML page, meta refresh 30 s, 3 buttons |
 | R6 | `reports` table in Postgres (Neon) via `DATABASE_URL`; SQLite locally |
+| R7 | `usage_counts` table; `GET /stats` page and `GET /stats.json` |
 
 ## 6. Open questions answered / later
 - Storage (open question 2): first in memory, but Render's free plan erased it whenever the app
