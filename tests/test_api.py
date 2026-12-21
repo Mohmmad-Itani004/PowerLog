@@ -1,4 +1,4 @@
-"""One test per acceptance criterion in SPEC.md (A1-A21).
+"""One test per acceptance criterion in SPEC.md (A1-A24).
 
 Expected values are copied from SPEC.md, never from the code.
 The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
@@ -6,6 +6,7 @@ The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
 import hashlib
 import re
 from datetime import datetime
+from html import unescape
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,8 +22,10 @@ main.use_database("sqlite:///:memory:")  # tests never touch a real database
 @pytest.fixture(autouse=True)
 def empty_store():
     main.reset_store()
+    client.cookies.clear()  # R11: no language cookie carried between tests
     yield
     main.reset_store()
+    client.cookies.clear()
 
 
 def at(hour, minute=0, day=TODAY[2]):
@@ -280,3 +283,68 @@ def test_A21_share_on_whatsapp_link():
     assert html.count("<button") == 3
     html = client.get("/buildings/b1", headers={"X-Forwarded-Proto": "https"}).text
     assert "https%3A%2F%2Ftestserver%2Fbuildings%2Fb1" in html
+
+
+def visible_text(html):
+    """The text a person sees: the body without scripts and tags."""
+    body = html.split("<body>", 1)[1]
+    body = re.sub(r"<script.*?</script>", " ", body, flags=re.S)
+    return unescape(re.sub(r"<[^>]+>", " ", body))
+
+
+def test_A22_building_page_in_arabic_and_remembered():
+    at(8)
+    report("b1", "EDL")
+    r = client.get("/buildings/b1?lang=ar")
+    assert r.status_code == 200
+    html = r.text
+    assert '<html lang="ar" dir="rtl">' in html
+    assert '<div class="status EDL">كهرباء الدولة</div>' in html
+    assert html.count("<button") == 3
+    for label in ("كهرباء الدولة", "موتير", "ما في كهرباء"):
+        assert f">{label}</button>" in html
+    assert "شو وضع الكهرباء هلّق؟" in html
+    assert r.cookies.get("lang") == "ar"
+    again = client.get("/buildings/b1").text  # no ?lang: the cookie decides
+    assert '<html lang="ar" dir="rtl">' in again
+    assert '<div class="status EDL">كهرباء الدولة</div>' in again
+    r = client.get("/buildings/b1?lang=en")
+    assert '<html lang="en"' in r.text
+    assert '<div class="status EDL">EDL</div>' in r.text
+    assert r.cookies.get("lang") == "en"
+
+
+def test_A23_every_page_has_the_switch_and_arabic_text():
+    at(8)
+    report("b1", "EDL")
+    pages = ["/", "/buildings/b1", "/stats", "/buildings/b_1"]
+    for path in pages:
+        html = client.get(path + "?lang=ar").text
+        assert 'dir="rtl"' in html, path
+        assert re.search(r"<a [^>]*>English</a>", html), path
+        text = visible_text(html)
+        for allowed in ("PowerLog", "EDL", "English", "b1"):
+            text = text.replace(allowed, "")
+        assert not re.search(r"[A-Za-z]", text), (path, re.findall(r"[A-Za-z]+", text))
+    assert "ارجع واكتب المدينة والشارع واسم المبنى" in client.get("/buildings/b_1?lang=ar").text
+    for path in pages:
+        html = client.get(path + "?lang=en").text
+        assert re.search(r"<a [^>]*>عربي</a>", html), path
+    assert "Go back and type your city, street and building name" in client.get("/buildings/b_1?lang=en").text
+
+
+def test_A24_arabic_age_warning_and_limit_message():
+    client.get("/?lang=ar")  # sets the cookie lang=ar
+    at(8)
+    report("b1", "EDL")
+    at(9)
+    report("b1", "EDL")
+    at(11, 5)
+    html = client.get("/buildings/b1").text
+    assert "آخر تحديث: قبل 2 س 5 د (09:00)" in html
+    assert "قد تكون هذه المعلومات قديمة" in html
+    for _ in range(10):
+        assert report("b1", "EDL", ip="1.2.3.4").status_code == 201
+    r = report("b1", "EDL", ip="1.2.3.4")
+    assert r.status_code == 429
+    assert r.json()["detail"] == "بلاغات كثيرة من اتصالك (10 في الدقيقة كحد أقصى). انتظر دقيقة وحاول مجدداً."

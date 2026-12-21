@@ -1,10 +1,11 @@
 """PowerLog: share your building's power status (EDL / GENERATOR / NONE).
 
-Implements SPEC.md R1-R10 following DESIGN.md. Reports are saved in a database:
+Implements SPEC.md R1-R11 following DESIGN.md. Reports are saved in a database:
 Postgres (Neon) when the DATABASE_URL environment variable is set, otherwise a local
 SQLite file. The tests use an in-memory SQLite database.
 """
 import hashlib
+import json
 import os
 import sqlite3
 from collections import deque
@@ -29,11 +30,111 @@ MAX_COUNTED_BUILDINGS_PER_DAY = 200  # R7: usage rows per day, so the table stay
 STALE_AFTER_MIN = 120  # after this many minutes without a report, warn that the status may be old
 BuildingId = Annotated[str, Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9-]+$")]
 PART_SEP = "--"  # code = city--street--building (R8)
-STATUS_LABELS = {"EDL": "EDL", "GENERATOR": "Generator", "NONE": "No power"}
 
 Status = Literal["EDL", "GENERATOR", "NONE"]
 
 app = FastAPI(title="PowerLog")
+
+
+# R11: every visible text, in English and Arabic (approved wording, see DESIGN.md).
+LANG_COOKIE_AGE = 365 * 24 * 3600  # one year
+TEXT = {
+    "en": {
+        "dir": "ltr", "switch": "عربي",
+        "status": {"EDL": "EDL", "GENERATOR": "Generator", "NONE": "No power"},
+        "home_h1": "PowerLog: know when the power is on",
+        "home_intro": "Find your building. Everyone in your building should type the same names "
+                      "(English letters or digits).",
+        "city": "City", "street": "Street", "building_name": "Building name",
+        "ph_city": "e.g. Beirut", "ph_street": "e.g. Hamra Street", "ph_building": "e.g. Ghalayini Building",
+        "open": "Open my building",
+        "demo": 'Or try the <a href="/buildings/demo">demo building</a>.',
+        "home_alert": "Please type the city, street and building name using English letters or digits.",
+        "building_old": "Building {code}",
+        "today": "Today:",
+        "no_reports_today": "No reports yet today",
+        "status_code": "Status code: {code} &middot; since {since}",
+        "last_report": "Last report {ago} ({time})",
+        "ago_now": "just now", "ago_min": "{m} min ago", "ago_hm": "{h} h {m} min ago",
+        "stale": "This may be out of date. If you know the power now, tap a button below.",
+        "report_now": "Report the power now",
+        "share": "Share on WhatsApp",
+        "share_text": "Is the power on in our building? Live status on PowerLog: ",
+        "history": "Today's history ({today})",
+        "no_changes": "No changes today",
+        "history_cleared": "History is cleared every night at midnight.",
+        "change_building": "Change building", "refreshes": "refreshes every 30 s",
+        "offline": "Can't reach PowerLog. Showing the last known status, which may be out of date. "
+                   "Retrying every 30 s.",
+        "sending": "Sending...",
+        "not_sent": "Your report was not sent. Try again.",
+        "too_many": "Too many reports. Try again later.",
+        "limit_client": f"Too many reports from your connection (at most {MAX_REPORTS_PER_CLIENT_PER_MIN} "
+                        "per minute). Wait a minute and try again.",
+        "limit_building": f"This building already has {MAX_REPORTS_PER_BUILDING_PER_DAY} reports today, "
+                          "the most allowed. Try again tomorrow.",
+        "stats_tab": "PowerLog - usage", "stats_h1": "PowerLog usage",
+        "stats_note": "Counted since usage tracking started. Building names are never shown.",
+        "total": "reports in total",
+        "buildings_days": "<b>{b}</b> different buildings &middot; <b>{d}</b> days with reports",
+        "per_day": "Per day", "th_date": "Date", "th_buildings": "Buildings", "th_reports": "Reports",
+        "no_reports_yet": "No reports yet", "back": "Back to PowerLog",
+        "err_tab": "PowerLog - invalid code", "err_h1": "That building code is not valid",
+        "err_rule": 'Building codes can only use letters, digits and "-" (up to 80 characters).',
+        "err_back": "Go back and type your city, street and building name",
+    },
+    "ar": {
+        "dir": "rtl", "switch": "English",
+        "status": {"EDL": "كهرباء الدولة", "GENERATOR": "موتير", "NONE": "ما في كهرباء"},
+        "home_h1": "PowerLog: اعرف متى تأتي الكهرباء",
+        "home_intro": "ابحث عن مبناك. يجب أن يكتب كل سكان المبنى الأسماء نفسها (بأحرف إنجليزية أو أرقام).",
+        "city": "المدينة", "street": "الشارع", "building_name": "اسم المبنى",
+        "ph_city": "مثلاً Beirut", "ph_street": "مثلاً Hamra Street", "ph_building": "مثلاً Ghalayini Building",
+        "open": "افتح صفحة مبناي",
+        "demo": 'أو جرّب <a href="/buildings/demo">المبنى التجريبي</a>.',
+        "home_alert": "الرجاء كتابة المدينة والشارع واسم المبنى بأحرف إنجليزية أو أرقام.",
+        "building_old": "مبنى {code}",
+        "today": "اليوم:",
+        "no_reports_today": "لا بلاغات بعد اليوم",
+        "status_code": "الرمز: {code} &middot; منذ {since}",
+        "last_report": "آخر تحديث: {ago} ({time})",
+        "ago_now": "الآن", "ago_min": "قبل {m} د", "ago_hm": "قبل {h} س {m} د",
+        "stale": "قد تكون هذه المعلومات قديمة. إذا كنت تعرف وضع الكهرباء الآن، اضغط أحد الأزرار أدناه.",
+        "report_now": "شو وضع الكهرباء هلّق؟",
+        "share": "شارك على واتساب",
+        "share_text": "هل الكهرباء موجودة في مبنانا؟ الوضع المباشر على PowerLog: ",
+        "history": "سجل اليوم ({today})",
+        "no_changes": "لا تغييرات اليوم",
+        "history_cleared": "يُمسح السجل كل ليلة عند منتصف الليل.",
+        "change_building": "تغيير المبنى", "refreshes": "يتحدّث كل 30 ثانية",
+        "offline": "تعذّر الاتصال بـ PowerLog. نعرض آخر وضع معروف، وقد يكون قديماً. نعيد المحاولة كل 30 ثانية.",
+        "sending": "جارٍ الإرسال...",
+        "not_sent": "لم يُرسل بلاغك. حاول مجدداً.",
+        "too_many": "بلاغات كثيرة. حاول لاحقاً.",
+        "limit_client": f"بلاغات كثيرة من اتصالك ({MAX_REPORTS_PER_CLIENT_PER_MIN} في الدقيقة كحد أقصى). "
+                        "انتظر دقيقة وحاول مجدداً.",
+        "limit_building": f"وصل هذا المبنى إلى {MAX_REPORTS_PER_BUILDING_PER_DAY} بلاغ اليوم، وهو الحد الأقصى. "
+                          "حاول غداً.",
+        "stats_tab": "PowerLog - الاستخدام", "stats_h1": "استخدام PowerLog",
+        "stats_note": "منذ بدء احتساب الاستخدام. لا تظهر أسماء المباني أبداً.",
+        "total": "مجموع البلاغات",
+        "buildings_days": "مبانٍ مختلفة: <b>{b}</b> &middot; أيام فيها بلاغات: <b>{d}</b>",
+        "per_day": "حسب اليوم", "th_date": "التاريخ", "th_buildings": "المباني", "th_reports": "البلاغات",
+        "no_reports_yet": "لا بلاغات بعد", "back": "العودة إلى PowerLog",
+        "err_tab": "PowerLog - رمز غير صالح", "err_h1": "رمز المبنى هذا غير صالح",
+        "err_rule": 'يمكن أن يحتوي رمز المبنى على أحرف إنجليزية وأرقام و"-" فقط (حتى 80 حرفاً).',
+        "err_back": "ارجع واكتب المدينة والشارع واسم المبنى",
+    },
+}
+assert TEXT["en"].keys() == TEXT["ar"].keys()
+
+
+def lang_of(request: Request) -> str:
+    """R11: ?lang=ar|en, else the lang cookie, else English."""
+    for value in (request.query_params.get("lang"), request.cookies.get("lang")):
+        if value in TEXT:
+            return value
+    return "en"
 
 
 # ---------- clock (tests replace it with set_clock) ----------
@@ -59,7 +160,7 @@ class ReportIn(BaseModel):
 
 
 class TooManyReports(Exception):
-    """A limit of R9 was reached; the message tells the user which one."""
+    """A limit of R9 was reached; args[0] is the TEXT key of the message that says which one."""
 
 
 class Report(BaseModel):
@@ -213,15 +314,11 @@ def save_report(building_id: str, status: str, client: str = "local") -> Report:
         _prune(db)
         times = _client_times(client, t)
         if len(times) >= MAX_REPORTS_PER_CLIENT_PER_MIN:
-            raise TooManyReports(
-                f"Too many reports from your connection (at most {MAX_REPORTS_PER_CLIENT_PER_MIN} "
-                "per minute). Wait a minute and try again.")
+            raise TooManyReports("limit_client")
         count = db.execute(_sql("SELECT COUNT(*) FROM reports WHERE building_id = ? AND day = ?"),
                            (building_id, day)).fetchone()[0]
         if count >= MAX_REPORTS_PER_BUILDING_PER_DAY:
-            raise TooManyReports(
-                f"This building already has {MAX_REPORTS_PER_BUILDING_PER_DAY} reports today, "
-                "the most allowed. Try again tomorrow.")
+            raise TooManyReports("limit_building")
         row = db.execute(
             _sql("INSERT INTO reports (building_id, status, reported_at, day) "
                  "VALUES (?, ?, ?, ?) RETURNING id"),
@@ -256,13 +353,14 @@ def last_report_time(building_id: str) -> datetime | None:
     return datetime.fromisoformat(row[0]) if row else None
 
 
-def ago(minutes: int) -> str:
-    """e.g. 'just now', '25 min ago', '2 h 30 min ago'."""
+def ago(minutes: int, lang: str = "en") -> str:
+    """e.g. 'just now', '25 min ago', '2 h 30 min ago' (R11: or in Arabic, 'قبل 2 س 30 د')."""
+    t = TEXT[lang]
     if minutes < 1:
-        return "just now"
+        return t["ago_now"]
     if minutes < 60:
-        return f"{minutes} min ago"
-    return f"{minutes // 60} h {minutes % 60} min ago"
+        return t["ago_min"].format(m=minutes)
+    return t["ago_hm"].format(h=minutes // 60, m=minutes % 60)
 
 
 def changes_for(building_id: str) -> list[Report]:
@@ -296,7 +394,7 @@ def add_report(building_id: BuildingId, body: ReportIn, request: Request) -> dic
     try:
         report = save_report(building_id, body.status, client_ip(request))
     except TooManyReports as e:
-        raise HTTPException(status_code=429, detail=str(e))
+        raise HTTPException(status_code=429, detail=TEXT[lang_of(request)][e.args[0]])
     return {"id": report.id, "building_id": report.building_id,
             "status": report.status, "reported_at": iso(report.reported_at)}
 
@@ -347,25 +445,27 @@ def stats_json() -> dict:
 
 
 @app.get("/stats", response_class=HTMLResponse)
-def stats_page() -> str:
+def stats_page(request: Request) -> HTMLResponse:
     """R7: usage counts as a page (evidence of real use, no building names)."""
+    lang = lang_of(request)
+    t = TEXT[lang]
     s = usage_stats()
     rows = "".join(
         f"<tr><td>{datetime.fromisoformat(x['day']).strftime('%d/%m/%Y')}</td>"
         f"<td>{x['buildings']}</td><td>{x['reports']}</td></tr>" for x in s["per_day"]
-    ) or '<tr><td colspan="3" class="muted">No reports yet</td></tr>'
+    ) or f'<tr><td colspan="3" class="muted">{t["no_reports_yet"]}</td></tr>'
     body = f"""
-  <h1>PowerLog usage</h1>
-  <p class="date">Counted since usage tracking started. Building names are never shown.</p>
+  <h1>{t["stats_h1"]}</h1>
+  <p class="date">{t["stats_note"]}</p>
   <div class="card">
-    <div class="status">{s["total_reports"]}</div><div class="muted">reports in total</div>
-    <p><b>{s["total_buildings"]}</b> different buildings &middot; <b>{s["active_days"]}</b> days with reports</p>
+    <div class="status">{s["total_reports"]}</div><div class="muted">{t["total"]}</div>
+    <p>{t["buildings_days"].format(b=s["total_buildings"], d=s["active_days"])}</p>
   </div>
-  <div class="card"><b>Per day</b>
-    <table class="stats"><tr><th>Date</th><th>Buildings</th><th>Reports</th></tr>{rows}</table>
+  <div class="card"><b>{t["per_day"]}</b>
+    <table class="stats"><tr><th>{t["th_date"]}</th><th>{t["th_buildings"]}</th><th>{t["th_reports"]}</th></tr>{rows}</table>
   </div>
-  <p class="muted"><a href="/">Back to PowerLog</a></p>"""
-    return _page("PowerLog - usage", body)
+  <p class="muted"><a href="/">{t["back"]}</a></p>"""
+    return _html(request, lang, t["stats_tab"], body)
 
 
 # ---------- pages ----------
@@ -388,12 +488,13 @@ PAGE_STYLE = """
            font-weight: 700; cursor: pointer; }
   button.EDL { background: #1a7f37; } button.GENERATOR { background: #b35900; }
   button.NONE { background: #c0262d; }
-  ul { padding-left: 1.2rem; margin: .3rem 0 0; } li { margin: .25rem 0; }
+  ul { padding-inline-start: 1.2rem; margin: .3rem 0 0; } li { margin: .25rem 0; }
   .date { margin: -.6rem 0 1rem; color: #5b6475; }
   .where { margin: -.6rem 0 .9rem; color: #1d2330; font-weight: 600; }
+  .lang { text-align: end; margin: 0 0 .6rem; font-weight: 600; }
   label { display: block; font-weight: 600; margin: .2rem 0 .3rem; }
   table.stats { width: 100%; border-collapse: collapse; margin-top: .5rem; }
-  table.stats th, table.stats td { text-align: left; padding: .4rem .3rem; border-bottom: 1px solid #e3e6ec; }
+  table.stats th, table.stats td { text-align: start; padding: .4rem .3rem; border-bottom: 1px solid #e3e6ec; }
   input { font-size: 1.1rem; padding: .8rem; width: 100%; box-sizing: border-box;
           border: 1px solid #c9ced8; border-radius: 10px; margin-bottom: .7rem; }
   a { color: #1f5fbf; }
@@ -402,19 +503,23 @@ PAGE_STYLE = """
 """
 
 
-def building_title(building_id: str) -> tuple[str, str]:
+def building_title(building_id: str, lang: str = "en") -> tuple[str, str]:
     """R8: 'beirut--hamra-street--ghalayini-building' -> ('Ghalayini Building', 'Hamra Street · Beirut').
     Older codes without city and street keep the heading 'Building <code>'. Both are escaped."""
     parts = building_id.split(PART_SEP)
     if len(parts) == 3 and all(parts):
         city, street, name = (escape(x.replace("-", " ").title()) for x in parts)
         return name, f"{street} &middot; {city}"
-    return f"Building {escape(building_id)}", ""
+    return TEXT[lang]["building_old"].format(code=escape(building_id)), ""
 
 
-def _page(title: str, body: str) -> str:
+def _page(title: str, body: str, lang: str = "en", path: str = "/") -> str:
+    """A whole HTML page in the given language, with the English / عربي switch (R11) at the top."""
+    t = TEXT[lang]
+    other = "ar" if lang == "en" else "en"
+    switch = escape(quote(path) + "?lang=" + other)
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}" dir="{t["dir"]}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -422,9 +527,19 @@ def _page(title: str, body: str) -> str:
   <style>{PAGE_STYLE}</style>
 </head>
 <body>
+<p class="lang"><a href="{switch}" lang="{other}">{t["switch"]}</a></p>
 {body}
 </body>
 </html>"""
+
+
+def _html(request: Request, lang: str, title: str, body: str, status_code: int = 200) -> HTMLResponse:
+    """R11: the page as a response; a valid ?lang= is remembered in the lang cookie."""
+    response = HTMLResponse(_page(title, body, lang, request.url.path), status_code=status_code)
+    response.headers["Vary"] = "Cookie"
+    if request.query_params.get("lang") in TEXT:
+        response.set_cookie("lang", lang, max_age=LANG_COOKIE_AGE, samesite="lax", path="/")
+    return response
 
 
 @app.exception_handler(RequestValidationError)
@@ -435,117 +550,123 @@ async def friendly_validation_error(request: Request, exc: RequestValidationErro
                and path.count("/") == 2)
     if not is_page:
         return await request_validation_exception_handler(request, exc)
-    body = """
-  <h1>That building code is not valid</h1>
+    lang = lang_of(request)
+    t = TEXT[lang]
+    body = f"""
+  <h1>{t["err_h1"]}</h1>
   <div class="card">
-    <p>Building codes can only use letters, digits and "-" (up to 80 characters).</p>
-    <p><a href="/">Go back and type your building's name</a></p>
+    <p>{t["err_rule"]}</p>
+    <p><a href="/">{t["err_back"]}</a></p>
   </div>"""
-    return HTMLResponse(_page("PowerLog - invalid code", body), status_code=422)
+    return _html(request, lang, t["err_tab"], body, status_code=422)
 
 
 @app.get("/", response_class=HTMLResponse)
-def home() -> str:
+def home(request: Request) -> HTMLResponse:
     """R8: city, street and building name together make the building's code."""
-    body = """
-  <h1>PowerLog: know when the power is on</h1>
+    lang = lang_of(request)
+    t = TEXT[lang]
+    body = f"""
+  <h1>{t["home_h1"]}</h1>
   <div class="card">
-    <p>Find your building. Everyone in your building should type the same names
-       (English letters or digits).</p>
+    <p>{t["home_intro"]}</p>
     <form id="go">
-      <label for="city">City</label>
-      <input id="city" placeholder="e.g. Beirut" maxlength="40" required>
-      <label for="street">Street</label>
-      <input id="street" placeholder="e.g. Hamra Street" maxlength="40" required>
-      <label for="building">Building name</label>
-      <input id="building" placeholder="e.g. Ghalayini Building" maxlength="40" required>
-      <button class="EDL" type="submit">Open my building</button>
+      <label for="city">{t["city"]}</label>
+      <input id="city" placeholder="{t["ph_city"]}" maxlength="40" required>
+      <label for="street">{t["street"]}</label>
+      <input id="street" placeholder="{t["ph_street"]}" maxlength="40" required>
+      <label for="building">{t["building_name"]}</label>
+      <input id="building" placeholder="{t["ph_building"]}" maxlength="40" required>
+      <button class="EDL" type="submit">{t["open"]}</button>
     </form>
-    <p class="muted">Or try the <a href="/buildings/demo">demo building</a>.</p>
+    <p class="muted">{t["demo"]}</p>
   </div>
   <script>
     // same names -> same code: lower case, spaces become "-", other characters removed
-    function part(id) {
+    function part(id) {{
       return document.getElementById(id).value.trim().toLowerCase()
         .replace(/\\s+/g, "-").replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-")
         .replace(/^-|-$/g, "").slice(0, 25);
-    }
-    document.getElementById("go").addEventListener("submit", function (e) {
+    }}
+    document.getElementById("go").addEventListener("submit", function (e) {{
       e.preventDefault();
       const parts = [part("city"), part("street"), part("building")];
-      if (parts.some(function (x) { return !x; })) {
-        alert("Please type the city, street and building name using English letters or digits.");
+      if (parts.some(function (x) {{ return !x; }})) {{
+        alert({_js(t["home_alert"])});
         return;
-      }
+      }}
       location.href = "/buildings/" + parts.join("--");
-    });
+    }});
   </script>"""
-    return _page("PowerLog", body)
+    return _html(request, lang, "PowerLog", body)
 
 
-SHARE_TEXT = "Is the power on in our building? Live status on PowerLog: "
-
-
-def share_link(request: Request, building_id: str) -> str:
-    """R10: wa.me link whose text is SHARE_TEXT + this building page's URL (already HTML-escaped).
+def share_link(request: Request, building_id: str, lang: str = "en") -> str:
+    """R10: wa.me link whose text is the share message + this building page's URL (already HTML-escaped).
     Render's proxy talks plain http to the app, so the scheme comes from X-Forwarded-Proto."""
     scheme = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
     if scheme not in ("http", "https"):
         scheme = request.url.scheme
     page_url = f"{scheme}://{request.url.netloc}/buildings/{building_id}"
-    return escape("https://wa.me/?text=" + quote(SHARE_TEXT + page_url, safe=""))
+    return escape("https://wa.me/?text=" + quote(TEXT[lang]["share_text"] + page_url, safe=""))
+
+
+def _js(text: str) -> str:
+    """A text as a JavaScript string literal (safe inside <script>)."""
+    return json.dumps(text).replace("</", "<\\/")
 
 
 @app.get("/buildings/{building_id}", response_class=HTMLResponse)
-def building_page(building_id: BuildingId, request: Request) -> str:
+def building_page(building_id: BuildingId, request: Request) -> HTMLResponse:
     """R5: phone page with today's date, current status, since, today's history and 3 report buttons.
-    R10: a Share on WhatsApp link."""
-    title, where = building_title(building_id)
+    R10: a Share on WhatsApp link. R11: English or Arabic."""
+    lang = lang_of(request)
+    t = TEXT[lang]
+    labels = t["status"]
+    title, where = building_title(building_id, lang)
     changes = changes_for(building_id)
     if changes:
         last = changes[-1]
         since = last.reported_at.astimezone(BEIRUT).strftime("%H:%M")
         latest = last_report_time(building_id) or last.reported_at
         minutes = int((now() - latest).total_seconds() // 60)
-        age = (f'<div class="age">Last report {ago(minutes)} '
-               f'({latest.astimezone(BEIRUT).strftime("%H:%M")})</div>')
+        age = ('<div class="age">' + t["last_report"].format(
+            ago=ago(minutes, lang), time=latest.astimezone(BEIRUT).strftime("%H:%M")) + '</div>')
         if minutes >= STALE_AFTER_MIN:
-            age += ('<div class="warn">This may be out of date. '
-                    'If you know the power now, tap a button below.</div>')
-        status_html = (f'<div class="status {last.status}">{STATUS_LABELS[last.status]}</div>'
-                       f'<div class="muted">Status code: {last.status} &middot; since {since}</div>{age}')
+            age += f'<div class="warn">{t["stale"]}</div>'
+        status_html = (f'<div class="status {last.status}">{labels[last.status]}</div>'
+                       f'<div class="muted">{t["status_code"].format(code=last.status, since=since)}</div>{age}')
     else:
-        status_html = '<div class="status muted">No reports yet today</div>'
+        status_html = f'<div class="status muted">{t["no_reports_today"]}</div>'
     today = now().strftime("%d/%m/%Y")  # e.g. 12/12/2026
     history = "".join(
-        f'<li><b>{r.reported_at.astimezone(BEIRUT).strftime("%H:%M")}</b> {STATUS_LABELS[r.status]}</li>'
+        f'<li><b>{r.reported_at.astimezone(BEIRUT).strftime("%H:%M")}</b> {labels[r.status]}</li>'
         for r in changes
-    ) or '<li class="muted">No changes today</li>'
+    ) or f'<li class="muted">{t["no_changes"]}</li>'
     buttons = "".join(
         f'<button class="{code}" data-status="{code}">{label}</button>'
-        for code, label in STATUS_LABELS.items()
+        for code, label in labels.items()
     )
     body = f"""
-  <div id="offline" class="offline" hidden>Can't reach PowerLog. Showing the last known
-    status, which may be out of date. Retrying every 30 s.</div>
+  <div id="offline" class="offline" hidden>{t["offline"]}</div>
   <h1>{title}</h1>
   {f'<p class="where">{where}</p>' if where else ""}
-  <p class="date">Today: <b>{today}</b></p>
+  <p class="date">{t["today"]} <b>{today}</b></p>
   <div class="card">{status_html}</div>
   <div class="card">
-    <p><b>Report the power now</b></p>
+    <p><b>{t["report_now"]}</b></p>
     <div class="buttons">{buttons}</div>
     <p id="msg" class="muted"></p>
   </div>
-  <div class="card"><a class="share" href="{share_link(request, building_id)}" target="_blank"
-    rel="noopener">Share on WhatsApp</a></div>
-  <div class="card"><b>Today's history ({today})</b><ul>{history}</ul>
-    <p class="muted">History is cleared every night at midnight.</p></div>
-  <p class="muted"><a href="/">Change building</a> &middot; refreshes every 30 s</p>
+  <div class="card"><a class="share" href="{share_link(request, building_id, lang)}" target="_blank"
+    rel="noopener">{t["share"]}</a></div>
+  <div class="card"><b>{t["history"].format(today=today)}</b><ul>{history}</ul>
+    <p class="muted">{t["history_cleared"]}</p></div>
+  <p class="muted"><a href="/">{t["change_building"]}</a> &middot; {t["refreshes"]}</p>
   <script>
     document.querySelectorAll("button[data-status]").forEach(function (btn) {{
       btn.addEventListener("click", async function () {{
-        document.getElementById("msg").textContent = "Sending...";
+        document.getElementById("msg").textContent = {_js(t["sending"])};
         try {{
           const r = await fetch(location.pathname + "/reports", {{
             method: "POST",
@@ -555,13 +676,13 @@ def building_page(building_id: BuildingId, request: Request) -> str:
           if (r.ok) {{ location.reload(); return; }}
           if (r.status === 429) {{  // R9: a limit was reached; show the server's message
             const data = await r.json().catch(function () {{ return {{}}; }});
-            document.getElementById("msg").textContent = data.detail || "Too many reports. Try again later.";
+            document.getElementById("msg").textContent = data.detail || {_js(t["too_many"])};
             return;
           }}
           throw new Error("status " + r.status);  // any other failure: show the red banner (R5)
         }} catch (e) {{
           document.getElementById("offline").hidden = false;
-          document.getElementById("msg").textContent = "Your report was not sent. Try again.";
+          document.getElementById("msg").textContent = {_js(t["not_sent"])};
         }}
       }});
     }});
@@ -576,4 +697,4 @@ def building_page(building_id: BuildingId, request: Request) -> str:
       }}
     }}, 30000);
   </script>"""
-    return _page(f"PowerLog - {building_id}", body)
+    return _html(request, lang, f"PowerLog - {building_id}", body)
