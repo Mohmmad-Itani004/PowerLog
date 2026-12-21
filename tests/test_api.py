@@ -4,6 +4,7 @@ Expected values are copied from SPEC.md, never from the code.
 The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
 """
 import hashlib
+import re
 from datetime import datetime
 
 import pytest
@@ -122,6 +123,8 @@ def test_A9_page_shows_status_time_and_three_buttons():
     assert "10/12/2026" in html
     assert '<div class="status EDL">EDL</div>' in html  # the large status text, not a button
     assert "08:00" in html
+    history = re.sub(r"<[^>]+>", "", html.split("Today's history")[1])
+    assert "08:00 EDL" in history
     assert html.count("<button") == 3
     for label in ("EDL", "Generator", "No power"):
         assert f">{label}</button>" in html
@@ -161,6 +164,10 @@ def test_A13_page_shows_last_report_age_and_stale_warning():
     report("b1", "EDL")
     at(9)
     report("b1", "EDL")
+    at(10, 59)
+    assert "This may be out of date" not in client.get("/buildings/b1").text
+    at(11)
+    assert "This may be out of date" in client.get("/buildings/b1").text
     at(11, 5)
     html = client.get("/buildings/b1").text
     assert "since 08:00" in html
