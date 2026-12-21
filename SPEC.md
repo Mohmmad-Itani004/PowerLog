@@ -49,6 +49,16 @@ R10 The building page has a "Share on WhatsApp" button: a link to https://wa.me/
     PowerLog: <building page URL>". The building page URL uses the address the page was
     opened with (https when Render's proxy sends X-Forwarded-Proto https).
     It opens in a new tab and is not a report button.
+R11 Every page (home, building, stats, invalid-code page) is in English or Arabic, with a
+    switch link: "عربي" on English pages, "English" on Arabic pages. ?lang=ar or ?lang=en
+    chooses the language and remembers it in a cookie "lang"; without ?lang the cookie
+    decides, otherwise English. Arabic pages have lang="ar" and dir="rtl", and every visible
+    text is in Arabic (status labels: كهرباء الدولة, موتير, ما في كهرباء), including warnings,
+    the page's messages, the 429 limit messages and the WhatsApp message. Not translated:
+    names the users typed, the status code (EDL, GENERATOR, NONE), PowerLog, and the JSON
+    API apart from the 429 message. Digits stay western and dates dd/mm/yyyy.
+    The invalid-code page asks the user to go back and type the city, street and building
+    name.
 
 ## Acceptance criteria
 
@@ -103,6 +113,21 @@ A21 GET http://testserver/buildings/b1 has a link "Share on WhatsApp" to
     "https://wa.me/?text=Is%20the%20power%20on%20in%20our%20building%3F%20Live%20status%20on%20PowerLog%3A%20http%3A%2F%2Ftestserver%2Fbuildings%2Fb1"
     that opens in a new tab, and still exactly three report buttons. With the header
     X-Forwarded-Proto "https" the link contains "https%3A%2F%2Ftestserver%2Fbuildings%2Fb1".
+A22 After EDL for b1 at 08:00, GET /buildings/b1?lang=ar -> 200 HTML with lang="ar" and
+    dir="rtl", the large status "كهرباء الدولة", three report buttons "كهرباء الدولة",
+    "موتير", "ما في كهرباء", "شو وضع الكهرباء هلّق؟", and a cookie lang=ar. Then
+    GET /buildings/b1 (no ?lang, cookie kept) is still Arabic. GET /buildings/b1?lang=en
+    -> lang="en", the large status "EDL", and a cookie lang=en.
+A23 With ?lang=ar, GET /, /buildings/b1, /stats and /buildings/b_1 (invalid code) each have
+    dir="rtl" and a link "English", and the visible text of each page has no Latin letters
+    except the words PowerLog, EDL, English and the building code b1. The invalid-code page
+    says "ارجع واكتب المدينة والشارع واسم المبنى". With ?lang=en each page has a link
+    "عربي", and the invalid-code page says "Go back and type your city, street and
+    building name".
+A24 In Arabic (cookie lang=ar): after EDL at 08:00 and EDL again at 09:00, at 11:05 the
+    building page shows "آخر تحديث: قبل 2 س 5 د (09:00)" and "قد تكون هذه المعلومات قديمة".
+    The 11th report from one client in a minute -> 429 with the message
+    "بلاغات كثيرة من اتصالك (10 في الدقيقة كحد أقصى). انتظر دقيقة وحاول مجدداً."
 
 ## Not in version 1
 Outage prediction, notifications, user accounts, multiple buildings per user,
