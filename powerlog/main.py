@@ -542,7 +542,7 @@ def building_page(building_id: BuildingId) -> str:
             document.getElementById("msg").textContent = data.detail || "Too many reports. Try again later.";
             return;
           }}
-          document.getElementById("msg").textContent = "Could not send, try again.";
+          throw new Error("status " + r.status);  // any other failure: show the red banner (R5)
         }} catch (e) {{
           document.getElementById("offline").hidden = false;
           document.getElementById("msg").textContent = "No connection: your report was not sent. Try again.";
