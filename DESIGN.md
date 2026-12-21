@@ -1,6 +1,6 @@
 # PowerLog - DESIGN (v1)
 
-Design for `SPEC.md` R1-R6. Built with FastAPI; one Python package; reports saved in a database.
+Design for `SPEC.md` R1-R9. Built with FastAPI; one Python package; reports saved in a database.
 
 ## 0. The 4 boxes
 ```
@@ -11,7 +11,7 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
                        GET  .../timeline                                 history, 3 buttons
 ```
 - **Device -> API:** `POST /buildings/{id}/reports` with `{"status": "EDL" | "GENERATOR" | "NONE"}`
-  -> 201 + the stored report; bad or missing data -> 422 (never 500).
+  -> 201 + the stored report; bad or missing data -> 422 (never 500); over a limit -> 429 (R9).
 - **API -> Dashboard:** the page is served by the API itself (no CORS), and reads the same
   status and history the JSON endpoints return.
 - **When it breaks:** the page shows how old the last report is, warns after 2 hours, and
@@ -23,10 +23,24 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
 - **Store** (R6): one table `reports (id, building_id, status, reported_at, day)` in
   **Postgres on Neon** (free, no expiry) when `DATABASE_URL` is set, otherwise a local
   **SQLite** file; tests use in-memory SQLite. The same SQL runs on both.
-  At most 50,000 reports are kept (oldest dropped) so storage cannot grow without limit.
-- **Usage counts** (R7): table `usage_counts (day, building_id, reports)`, one row per building
-  per day, updated on every report and never cleared at midnight. `/stats` shows only totals
-  and per-day counts, never building names.
+- **Limits** (R9): a client (the first X-Forwarded-For address, because Render's proxy sits in
+  front of the app; otherwise the connection address) may send 10 reports per minute, kept in
+  memory as the times of its accepted reports in the last minute. A building accepts 500
+  reports per Beirut day, counted in the `reports` table. Over a limit: 429 with a message,
+  nothing stored. At most 50,000 reports are kept per building (that building's oldest are
+  dropped, never another building's).
+- **Usage counts** (R7): table `usage_daily (day, building_hash, reports)`, one row per building
+  per day, keyed by the SHA-256 hash of the building code (the code is effectively a home
+  address, so it is not kept). Updated on every report and never cleared at midnight. At most
+  200 buildings are counted per day; reports for further new buildings are saved but not
+  counted. `/stats` shows only totals and per-day counts. The old `usage_counts` table (plain
+  codes) is converted to hashes and dropped when the app starts.
+- **How big storage can get:**
+  - `reports` holds today only (midnight prune) and at most 500 rows per building. The number
+    of buildings per day is limited only by the per-client limit. The first X-Forwarded-For
+    address is set by the client, so someone who fakes it can get past that limit; they still
+    cannot exceed 500 reports for any one building, and everything is deleted at midnight.
+  - `usage_daily` grows by at most 200 rows per day (about 73,000 small rows per year).
 - A **change** is a report whose status differs from the previous report of the same building.
   "since" (R3) and the timeline (R4) are both computed from the changes.
 - **Daily reset:** before every read or write, reports from earlier days (Beirut date) are
@@ -43,15 +57,20 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
   Shows "Last report N min ago" and a warning after 2 hours without a report.
   A script refreshes every 30 s; if the server cannot be reached it keeps the page and shows
   a red "Can't reach PowerLog" banner (also when sending a report fails).
-  With no reports yet it shows "No reports yet" so the first student can report.
+  With no reports yet it shows "No reports yet today" so the first student can report.
+  A report over a limit (429) shows the server's message under the buttons instead.
+- `/stats` (R7): totals and a per-day table of buildings and reports; never building names.
 
 ## 3. API / functions
 | Endpoint | Input | Output | Errors |
 | :--- | :--- | :--- | :--- |
-| `POST /buildings/{id}/reports` | `{"status": ...}` | 201 + report (`id`, `building_id`, `status`, `reported_at`) | 422 bad id or status |
+| `POST /buildings/{id}/reports` | `{"status": ...}` | 201 + report (`id`, `building_id`, `status`, `reported_at`) | 422 bad id or status, 429 over a limit (R9) |
 | `GET /buildings/{id}/status` | - | `{building_id, status, since}` | 404 no reports, 422 bad id |
 | `GET /buildings/{id}/timeline` | - | `[{status, at}, ...]` today's changes, oldest first | 422 bad id |
 | `GET /buildings/{id}` | - | HTML page | 422 bad id (readable HTML page, not JSON) |
+| `GET /` | - | HTML home page (city, street, building name) | - |
+| `GET /stats` | - | HTML usage page | - |
+| `GET /stats.json` | - | `{total_reports, total_buildings, active_days, per_day: [{day, buildings, reports}]}` | - |
 
 Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
 **Clock:** all code asks `now()`; tests replace the clock with `set_clock(...)` (answers open question 1).
@@ -60,7 +79,7 @@ Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
 ## 4. File layout
 ```
 powerlog/main.py      app, store, clock, HTML pages
-tests/test_api.py     one test per acceptance criterion (A1-A15)
+tests/test_api.py     one test per acceptance criterion (A1-A20)
 requirements.txt      fastapi, uvicorn, httpx, pytest, tzdata, psycopg[binary]
 pytest.ini            lets tests import the powerlog package
 ```
@@ -72,10 +91,11 @@ pytest.ini            lets tests import the powerlog package
 | R2 | Path pattern `^[A-Za-z0-9-]{1,80}$`, status `Literal` -> 422 |
 | R3 | `GET .../status`, "since" = time of the latest change |
 | R4 | `GET .../timeline`, today's changes; earlier days deleted at midnight |
-| R5 | `GET /buildings/{id}` HTML page, meta refresh 30 s, 3 buttons |
+| R5 | `GET /buildings/{id}` HTML page, script refresh every 30 s, 3 buttons, offline banner |
 | R6 | `reports` table in Postgres (Neon) via `DATABASE_URL`; SQLite locally |
-| R7 | `usage_counts` table; `GET /stats` page and `GET /stats.json` |
+| R7 | `usage_daily` table (hashed codes, 200 buildings per day); `GET /stats` and `GET /stats.json` |
 | R8 | Home page fields city / street / building; `building_title()` for the heading |
+| R9 | `client_ip()`, per-client times in memory, per-building count per day, 429 `TooManyReports` |
 
 ## 6. Open questions answered / later
 - Storage (open question 2): first in memory, but Render's free plan erased it whenever the app
