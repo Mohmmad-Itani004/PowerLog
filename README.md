@@ -30,7 +30,7 @@ and tap EDL / Generator / No power. Usage counts (no names): `/stats`.
 python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m pytest -q                 # 21 tests, one per acceptance criterion (A1-A21)
+python -m pytest -q                 # 24 tests, one per acceptance criterion (A1-A24)
 uvicorn powerlog.main:app --reload  # then open http://127.0.0.1:8000
 ```
 
@@ -45,12 +45,12 @@ New -> Web Service -> connect this repo, then:
 ## Repository
 | Path | What it is |
 | :--- | :--- |
-| `SPEC.md` | Requirements (R1-R10) and acceptance criteria (A1-A21) |
+| `SPEC.md` | Requirements (R1-R11) and acceptance criteria (A1-A24) |
 | `DESIGN.md` | Data model, screens, API, file layout |
 | `powerlog/main.py` | The app (FastAPI) |
 | `CLAUDE.md` | Instructions for Claude Code |
 | `.claude/agents/` | The 4 Milestone 1 deliverables: `pitch.pdf` and the architect, tester and reviewer agents |
-| `tests/` | `test_api.py`: one test per acceptance criterion (A1-A21) |
+| `tests/` | `test_api.py`: one test per acceptance criterion (A1-A24) |
 | `AI_USE.md` | AI usage log |
 
 ## Status
