@@ -22,7 +22,8 @@ from pydantic import BaseModel
 BEIRUT = ZoneInfo("Asia/Beirut")
 MAX_REPORTS = 50_000  # cap so storage cannot grow without limit
 STALE_AFTER_MIN = 120  # after this many minutes without a report, warn that the status may be old
-BuildingId = Annotated[str, Path(min_length=1, max_length=30, pattern=r"^[A-Za-z0-9-]+$")]
+BuildingId = Annotated[str, Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9-]+$")]
+PART_SEP = "--"  # code = city--street--building (R8)
 STATUS_LABELS = {"EDL": "EDL", "GENERATOR": "Generator", "NONE": "No power"}
 
 Status = Literal["EDL", "GENERATOR", "NONE"]
@@ -284,12 +285,24 @@ PAGE_STYLE = """
   button.NONE { background: #c0262d; }
   ul { padding-left: 1.2rem; margin: .3rem 0 0; } li { margin: .25rem 0; }
   .date { margin: -.6rem 0 1rem; color: #5b6475; }
+  .where { margin: -.6rem 0 .9rem; color: #1d2330; font-weight: 600; }
+  label { display: block; font-weight: 600; margin: .2rem 0 .3rem; }
   table.stats { width: 100%; border-collapse: collapse; margin-top: .5rem; }
   table.stats th, table.stats td { text-align: left; padding: .4rem .3rem; border-bottom: 1px solid #e3e6ec; }
   input { font-size: 1.1rem; padding: .8rem; width: 100%; box-sizing: border-box;
           border: 1px solid #c9ced8; border-radius: 10px; margin-bottom: .7rem; }
   a { color: #1f5fbf; }
 """
+
+
+def building_title(building_id: str) -> tuple[str, str]:
+    """R8: 'beirut--hamra-street--ghalayini-building' -> ('Ghalayini Building', 'Hamra Street · Beirut').
+    Older codes without city and street keep the heading 'Building <code>'. Both are escaped."""
+    parts = building_id.split(PART_SEP)
+    if len(parts) == 3 and all(parts):
+        city, street, name = (escape(x.replace("-", " ").title()) for x in parts)
+        return name, f"{street} &middot; {city}"
+    return f"Building {escape(building_id)}", ""
 
 
 def _page(title: str, body: str) -> str:
@@ -326,26 +339,38 @@ async def friendly_validation_error(request: Request, exc: RequestValidationErro
 
 @app.get("/", response_class=HTMLResponse)
 def home() -> str:
+    """R8: city, street and building name together make the building's code."""
     body = """
   <h1>PowerLog: know when the power is on</h1>
   <div class="card">
-    <p>Enter your building's name, e.g. <i>ghalayini building</i>.
-       Everyone in your building must use the same name.</p>
+    <p>Find your building. Everyone in your building should type the same names
+       (English letters or digits).</p>
     <form id="go">
-      <input id="b" placeholder="e.g. ghalayini building" maxlength="60" required>
+      <label for="city">City</label>
+      <input id="city" placeholder="e.g. Beirut" maxlength="40" required>
+      <label for="street">Street</label>
+      <input id="street" placeholder="e.g. Hamra Street" maxlength="40" required>
+      <label for="building">Building name</label>
+      <input id="building" placeholder="e.g. Ghalayini Building" maxlength="40" required>
       <button class="EDL" type="submit">Open my building</button>
     </form>
     <p class="muted">Or try the <a href="/buildings/demo">demo building</a>.</p>
   </div>
   <script>
+    // same names -> same code: lower case, spaces become "-", other characters removed
+    function part(id) {
+      return document.getElementById(id).value.trim().toLowerCase()
+        .replace(/\\s+/g, "-").replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-")
+        .replace(/^-|-$/g, "").slice(0, 25);
+    }
     document.getElementById("go").addEventListener("submit", function (e) {
       e.preventDefault();
-      // same name -> same code: lower case, spaces become "-", other characters removed
-      const code = document.getElementById("b").value.trim().toLowerCase()
-        .replace(/\\s+/g, "-").replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-")
-        .replace(/^-|-$/g, "").slice(0, 30);
-      if (!code) { alert("Please use letters or digits in the name."); return; }
-      location.href = "/buildings/" + code;
+      const parts = [part("city"), part("street"), part("building")];
+      if (parts.some(function (x) { return !x; })) {
+        alert("Please type the city, street and building name using English letters or digits.");
+        return;
+      }
+      location.href = "/buildings/" + parts.join("--");
     });
   </script>"""
     return _page("PowerLog", body)
@@ -355,6 +380,7 @@ def home() -> str:
 def building_page(building_id: BuildingId) -> str:
     """R5: phone page with today's date, current status, since, today's history and 3 report buttons."""
     bid = escape(building_id)
+    title, where = building_title(building_id)
     changes = changes_for(building_id)
     if changes:
         last = changes[-1]
@@ -382,7 +408,8 @@ def building_page(building_id: BuildingId) -> str:
     body = f"""
   <div id="offline" class="offline" hidden>Can't reach PowerLog. Showing the last known
     status, which may be out of date. Retrying every 30 s.</div>
-  <h1>Building {bid}</h1>
+  <h1>{title}</h1>
+  {f'<p class="where">{where}</p>' if where else ""}
   <p class="date">Today: <b>{today}</b></p>
   <div class="card">{status_html}</div>
   <div class="card">
