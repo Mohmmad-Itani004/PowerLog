@@ -1,6 +1,6 @@
 # PowerLog - DESIGN (v1)
 
-Design for `SPEC.md` R1-R11. Built with FastAPI; one Python package; reports saved in a database.
+Design for `SPEC.md` R1-R12. Built with FastAPI; one Python package; reports saved in a database.
 
 ## 0. The 4 boxes
 ```
@@ -43,7 +43,7 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
     cannot exceed 500 reports for any one building, and everything is deleted at midnight.
   - `usage_daily` grows by at most 200 rows per day (about 73,000 small rows per year).
 - A **change** is a report whose status differs from the previous report of the same building.
-  "since" (R3) and the timeline (R4) are both computed from the changes.
+  "since" (R3), the timeline (R4) and today's hours (R12) are all computed from the changes.
 - **Daily reset:** before every read or write, reports from earlier days (Beirut date) are
   deleted, so history starts fresh at midnight (R4, A10).
 - **Language** (R11): nothing is stored on the server; the choice lives in the `lang` cookie.
@@ -67,6 +67,12 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
   from `X-Forwarded-Proto` (Render's proxy talks plain http to the app) or the request,
   host from the request, path `/buildings/{id}` (the id is already limited to letters,
   digits and "-"). The message has no other user text; the href is HTML-escaped.
+- **Today's hours** (R12): one line in the building page's status card, e.g.
+  "EDL 6h 20m · Generator 3h 10m · No power 1h 05m". Each change lasts until the next change;
+  the last one lasts until `now()`; time before the first report of the day is not counted.
+  Totals are whole minutes (floor of seconds / 60). Fixed order EDL, Generator, No power,
+  joined with " · " (`&middot;` in HTML); a status with no time today is left out; with no
+  reports today there is no line. Labels and numbers only, no user text.
 - `/stats` (R7): totals and a per-day table of buildings and reports; never building names.
 - Invalid-code page (422 HTML for `GET /buildings/{bad id}`): title, rule, and a link home whose
   text is now "Go back and type your city, street and building name".
@@ -86,6 +92,8 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
 - **Not translated:** user-typed city/street/building names, the code in "Status code: EDL",
   the JSON API apart from the 429 detail, and the shared link URL (no `lang` in it).
 - **Format:** Western digits, dd/mm/yyyy, "س" / "د" for hours / minutes.
+- **Today's hours format** (R12): English "<label> <h>h <mm>m" (minutes always 2 digits, hours
+  no leading zero); Arabic "<label> <h>س <m>د" (minutes not padded).
 
 | English | عربي |
 | :--- | :--- |
@@ -106,6 +114,8 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
 | Last report 25 min ago | آخر تحديث: قبل 25 د |
 | 2 h 5 min ago | قبل 2 س 5 د |
 | This may be out of date. If you know the power now, tap a button below. | قد تكون هذه المعلومات قديمة. إذا كنت تعرف وضع الكهرباء الآن، اضغط أحد الأزرار أدناه. |
+| (R12 hours) EDL 6h 20m · Generator 3h 10m · No power 1h 05m | كهرباء الدولة 6س 20د · موتير 3س 10د · ما في كهرباء 1س 5د |
+| (R12 one status) Generator 0h 45m | موتير 0س 45د |
 | Report the power now | شو وضع الكهرباء هلّق؟ |
 | Share on WhatsApp | شارك على واتساب |
 | Is the power on in our building? Live status on PowerLog: | هل الكهرباء موجودة في مبنانا؟ الوضع المباشر على PowerLog: |
@@ -146,11 +156,14 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
 Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
 **Clock:** all code asks `now()`; tests replace the clock with `set_clock(...)` (answers open question 1).
 **Buttons:** a small script sends R1's JSON request with `fetch` and reloads the page (open question 3).
+**Today's hours (R12):** pure function `hours_today(changes, now) -> dict[status, minutes]` (input
+from `changes_for`, no errors; empty list -> empty dict), and a formatter that builds the line
+from the R11 `TEXT` labels and formats. HTML page only; no API change.
 
 ## 4. File layout
 ```
-powerlog/main.py      app, store, clock, HTML pages, TEXT table (en / ar)
-tests/test_api.py     one test per acceptance criterion (A1-A24)
+powerlog/main.py      app, store, clock, HTML pages, TEXT table (en / ar), hours_today
+tests/test_api.py     one test per acceptance criterion (A1-A25)
 requirements.txt      fastapi, uvicorn, httpx, pytest, tzdata, psycopg[binary]
 pytest.ini            lets tests import the powerlog package
 ```
@@ -169,6 +182,7 @@ pytest.ini            lets tests import the powerlog package
 | R9 | `client_ip()`, per-client times in memory, per-building count per day, 429 `TooManyReports` |
 | R10 | `share_link()` on the building page: wa.me link with the page URL |
 | R11 | `lang_of(request)`, `lang` cookie, switch link on every HTML page, `TEXT` table, `_page(..., lang)` with `dir="rtl"` for Arabic |
+| R12 | `hours_today(changes, now())` + formatter with `TEXT` labels; one line in the building page's status card |
 
 ## 6. Open questions answered / later
 - Storage (open question 2): first in memory, but Render's free plan erased it whenever the app
