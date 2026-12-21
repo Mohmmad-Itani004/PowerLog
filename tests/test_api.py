@@ -1,4 +1,4 @@
-"""One test per acceptance criterion in SPEC.md (A1-A14).
+"""One test per acceptance criterion in SPEC.md (A1-A15).
 
 Expected values are copied from SPEC.md, never from the code.
 The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
@@ -47,8 +47,8 @@ def test_A2_status_solar_returns_422():
     assert report("b1", "SOLAR").status_code == 422
 
 
-def test_A3_building_id_of_31_characters_returns_422():
-    assert report("b" * 31, "EDL").status_code == 422
+def test_A3_building_id_of_81_characters_returns_422():
+    assert report("b" * 81, "EDL").status_code == 422
 
 
 def test_A4_unknown_building_status_returns_404():
@@ -167,3 +167,15 @@ def test_A14_usage_counts_survive_midnight_and_hide_names():
     page = client.get("/stats").text
     assert "09/12/2026" in page
     assert "b1" not in page and "b2" not in page
+
+
+def test_A15_city_street_and_building_name():
+    home = client.get("/").text
+    for field in ('id="city"', 'id="street"', 'id="building"'):
+        assert field in home
+    at(8)
+    code = "beirut--hamra-street--ghalayini-building"
+    assert report(code, "EDL").status_code == 201
+    page = client.get(f"/buildings/{code}").text
+    assert "<h1>Ghalayini Building</h1>" in page
+    assert "Hamra Street &middot; Beirut" in page
