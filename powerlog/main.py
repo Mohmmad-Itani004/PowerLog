@@ -1,6 +1,6 @@
 """PowerLog: share your building's power status (EDL / GENERATOR / NONE).
 
-Implements SPEC.md R1-R9 following DESIGN.md. Reports are saved in a database:
+Implements SPEC.md R1-R10 following DESIGN.md. Reports are saved in a database:
 Postgres (Neon) when the DATABASE_URL environment variable is set, otherwise a local
 SQLite file. The tests use an in-memory SQLite database.
 """
