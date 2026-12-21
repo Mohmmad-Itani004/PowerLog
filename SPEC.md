@@ -44,6 +44,11 @@ R9  Limits against abuse. There are no accounts, so a client is its IP address: 
     Over a limit, POST returns 429 with a message that says which limit was reached and
     when to try again, and nothing is stored; the building page shows that message.
     Limits only refuse new reports; one building's reports never remove another building's.
+R10 The building page has a "Share on WhatsApp" button: a link to https://wa.me/?text=
+    followed by the URL-encoded message "Is the power on in our building? Live status on
+    PowerLog: <building page URL>". The building page URL uses the address the page was
+    opened with (https when Render's proxy sends X-Forwarded-Proto https).
+    It opens in a new tab and is not a report button.
 
 ## Acceptance criteria
 
@@ -94,6 +99,10 @@ A19 After a report for b1, the usage table holds the SHA-256 hash of "b1" and no
     the text "b1".
 A20 On 10/12, one report for each of 201 different buildings -> all 201; GET /stats.json
     -> total_buildings 200, and the 201st building's status -> its reported status.
+A21 GET http://testserver/buildings/b1 has a link "Share on WhatsApp" to
+    "https://wa.me/?text=Is%20the%20power%20on%20in%20our%20building%3F%20Live%20status%20on%20PowerLog%3A%20http%3A%2F%2Ftestserver%2Fbuildings%2Fb1"
+    that opens in a new tab, and still exactly three report buttons. With the header
+    X-Forwarded-Proto "https" the link contains "https%3A%2F%2Ftestserver%2Fbuildings%2Fb1".
 
 ## Not in version 1
 Outage prediction, notifications, user accounts, multiple buildings per user,

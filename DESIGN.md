@@ -1,6 +1,6 @@
 # PowerLog - DESIGN (v1)
 
-Design for `SPEC.md` R1-R9. Built with FastAPI; one Python package; reports saved in a database.
+Design for `SPEC.md` R1-R10. Built with FastAPI; one Python package; reports saved in a database.
 
 ## 0. The 4 boxes
 ```
@@ -60,6 +60,12 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
   a red "Can't reach PowerLog" banner (also when sending a report fails).
   With no reports yet it shows "No reports yet today" so the first student can report.
   A report over a limit (429) shows the server's message under the buttons instead.
+  A "Share on WhatsApp" link (R10, an `<a>` styled like a button, so it is not one of the
+  three report buttons) opens `https://wa.me/?text=` + the URL-encoded message with the
+  page's own link, in a new tab. The link is built on the server from the request: scheme
+  from `X-Forwarded-Proto` (Render's proxy talks plain http to the app) or the request,
+  host from the request, path `/buildings/{id}` (the id is already limited to letters,
+  digits and "-"). The message has no other user text; the href is HTML-escaped.
 - `/stats` (R7): totals and a per-day table of buildings and reports; never building names.
 
 ## 3. API / functions
@@ -80,7 +86,7 @@ Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
 ## 4. File layout
 ```
 powerlog/main.py      app, store, clock, HTML pages
-tests/test_api.py     one test per acceptance criterion (A1-A20)
+tests/test_api.py     one test per acceptance criterion (A1-A21)
 requirements.txt      fastapi, uvicorn, httpx, pytest, tzdata, psycopg[binary]
 pytest.ini            lets tests import the powerlog package
 ```
@@ -97,6 +103,7 @@ pytest.ini            lets tests import the powerlog package
 | R7 | `usage_daily` table (hashed codes, 200 buildings per day); `GET /stats` and `GET /stats.json` |
 | R8 | Home page fields city / street / building; `building_title()` for the heading |
 | R9 | `client_ip()`, per-client times in memory, per-building count per day, 429 `TooManyReports` |
+| R10 | `share_link()` on the building page: wa.me link with the page URL |
 
 ## 6. Open questions answered / later
 - Storage (open question 2): first in memory, but Render's free plan erased it whenever the app
