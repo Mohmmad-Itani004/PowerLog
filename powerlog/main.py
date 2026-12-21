@@ -4,6 +4,7 @@ Implements SPEC.md R1-R6 following DESIGN.md. Reports are saved in a database:
 Postgres (Neon) when the DATABASE_URL environment variable is set, otherwise a local
 SQLite file. The tests use an in-memory SQLite database.
 """
+import hashlib
 import os
 import sqlite3
 from collections import deque
@@ -24,6 +25,7 @@ BEIRUT = ZoneInfo("Asia/Beirut")
 MAX_REPORTS_PER_BUILDING = 50_000  # R9: oldest reports of that building are dropped
 MAX_REPORTS_PER_CLIENT_PER_MIN = 10  # R9
 MAX_REPORTS_PER_BUILDING_PER_DAY = 500  # R9
+MAX_COUNTED_BUILDINGS_PER_DAY = 200  # R7: usage rows per day, so the table stays small
 STALE_AFTER_MIN = 120  # after this many minutes without a report, warn that the status may be old
 BuildingId = Annotated[str, Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9-]+$")]
 PART_SEP = "--"  # code = city--street--building (R8)
@@ -73,10 +75,48 @@ _sqlite: sqlite3.Connection | None = None  # one shared connection for SQLite
 _ready = False  # tables created?
 _recent: dict[str, deque] = {}  # R9: client -> times of its accepted reports in the last minute
 
-# R7: usage counts per day and building. Never cleared at midnight, holds no personal data,
-# and building names are never shown publicly (only counts).
-USAGE_TABLE = ("CREATE TABLE IF NOT EXISTS usage_counts (day TEXT NOT NULL, building_id TEXT NOT NULL, "
-               "reports INTEGER NOT NULL, PRIMARY KEY (day, building_id))")
+# R7: usage counts per day and building. Never cleared at midnight. A building is kept only as
+# the SHA-256 hash of its code (the code is a home address), and only counts are shown.
+USAGE_TABLE = ("CREATE TABLE IF NOT EXISTS usage_daily (day TEXT NOT NULL, building_hash TEXT NOT NULL, "
+               "reports INTEGER NOT NULL, PRIMARY KEY (day, building_hash))")
+
+
+def building_hash(building_id: str) -> str:
+    return hashlib.sha256(building_id.encode("utf-8")).hexdigest()
+
+
+def _migrate_usage(db, postgres: bool) -> None:
+    """Move the old usage_counts table (plain building codes) into usage_daily (hashes), then drop it."""
+    if postgres:
+        exists = db.execute("SELECT to_regclass('usage_counts')").fetchone()[0] is not None
+    else:
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                            "AND name = 'usage_counts'").fetchone() is not None
+    if not exists:
+        return
+    p = "%s" if postgres else "?"
+    upsert = (f"INSERT INTO usage_daily (day, building_hash, reports) VALUES ({p}, {p}, {p}) "
+              "ON CONFLICT (day, building_hash) DO UPDATE SET reports = usage_daily.reports + excluded.reports")
+    with _transaction(db, postgres):
+        rows = db.execute("SELECT day, building_id, reports FROM usage_counts").fetchall()
+        for day, bid, n in rows:
+            db.execute(upsert, (day, building_hash(bid), n))
+        db.execute("DROP TABLE usage_counts")
+
+
+@contextmanager
+def _transaction(db, postgres: bool):
+    if postgres:
+        with db.transaction():
+            yield
+        return
+    db.execute("BEGIN")
+    try:
+        yield
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    db.execute("COMMIT")
 REPORTS_INDEX = "CREATE INDEX IF NOT EXISTS reports_building ON reports (building_id, id)"
 
 
@@ -105,6 +145,7 @@ def _db():
                              "building_id TEXT NOT NULL, status TEXT NOT NULL, "
                              "reported_at TEXT NOT NULL, day TEXT NOT NULL)")
                 conn.execute(USAGE_TABLE)
+                _migrate_usage(conn, postgres=True)
                 conn.execute(REPORTS_INDEX)
                 _ready = True
             yield conn
@@ -118,6 +159,7 @@ def _db():
                             "building_id TEXT NOT NULL, status TEXT NOT NULL, "
                             "reported_at TEXT NOT NULL, day TEXT NOT NULL)")
             _sqlite.execute(USAGE_TABLE)
+            _migrate_usage(_sqlite, postgres=False)
             _sqlite.execute(REPORTS_INDEX)
             _ready = True
         yield _sqlite
@@ -133,11 +175,11 @@ def reset_store() -> None:
     with _lock, _db() as db:
         if _is_postgres():
             db.execute("TRUNCATE reports RESTART IDENTITY")
-            db.execute("TRUNCATE usage_counts")
+            db.execute("TRUNCATE usage_daily")
         else:
             db.execute("DELETE FROM reports")
             db.execute("DELETE FROM sqlite_sequence WHERE name = 'reports'")
-            db.execute("DELETE FROM usage_counts")
+            db.execute("DELETE FROM usage_daily")
         _recent.clear()
     set_clock(_real_clock)
 
@@ -194,12 +236,21 @@ def save_report(building_id: str, status: str, client: str = "local") -> Report:
         if oldest_kept:
             db.execute(_sql("DELETE FROM reports WHERE building_id = ? AND id < ?"),
                        (building_id, oldest_kept[0]))
-        db.execute(
-            _sql("INSERT INTO usage_counts (day, building_id, reports) VALUES (?, ?, 1) "
-                 "ON CONFLICT (day, building_id) DO UPDATE SET reports = usage_counts.reports + 1"),
-            (t.date().isoformat(), building_id),
-        )
+        _count_usage(db, day, building_hash(building_id))
     return Report(id=row[0], building_id=building_id, status=status, reported_at=t)
+
+
+def _count_usage(db, day: str, bhash: str) -> None:
+    """R7: add one report to the building's usage row for the day. A new building is counted
+    only while fewer than MAX_COUNTED_BUILDINGS_PER_DAY are counted that day."""
+    updated = db.execute(_sql("UPDATE usage_daily SET reports = reports + 1 "
+                              "WHERE day = ? AND building_hash = ?"), (day, bhash)).rowcount
+    if updated:
+        return
+    counted = db.execute(_sql("SELECT COUNT(*) FROM usage_daily WHERE day = ?"), (day,)).fetchone()[0]
+    if counted < MAX_COUNTED_BUILDINGS_PER_DAY:
+        db.execute(_sql("INSERT INTO usage_daily (day, building_hash, reports) VALUES (?, ?, 1)"),
+                   (day, bhash))
 
 
 def last_report_time(building_id: str) -> datetime | None:
@@ -278,9 +329,9 @@ def usage_stats() -> dict:
     """R7: totals and per-day counts of reports and buildings (no names, no personal data)."""
     with _lock, _db() as db:
         rows = db.execute(
-            "SELECT day, COUNT(*), SUM(reports) FROM usage_counts GROUP BY day ORDER BY day"
+            "SELECT day, COUNT(*), SUM(reports) FROM usage_daily GROUP BY day ORDER BY day"
         ).fetchall()
-        total_buildings = db.execute("SELECT COUNT(DISTINCT building_id) FROM usage_counts").fetchone()[0]
+        total_buildings = db.execute("SELECT COUNT(DISTINCT building_hash) FROM usage_daily").fetchone()[0]
     per_day = [{"day": d, "buildings": int(b), "reports": int(r)} for d, b, r in rows]
     return {
         "total_reports": sum(x["reports"] for x in per_day),

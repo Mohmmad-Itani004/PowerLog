@@ -3,6 +3,7 @@
 Expected values are copied from SPEC.md, never from the code.
 The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
 """
+import hashlib
 from datetime import datetime
 
 import pytest
@@ -223,3 +224,23 @@ def test_A18_one_building_never_removes_another_buildings_reports():
     assert s["since"] == "2026-12-10T07:00:00+02:00"
     timeline = client.get("/buildings/b2/timeline").json()
     assert [(e["status"], e["at"]) for e in timeline] == [("EDL", "2026-12-10T07:00:00+02:00")]
+
+
+def test_A19_usage_stores_a_hash_not_the_building_code():
+    at(8)
+    report("b1", "EDL")
+    with main._lock, main._db() as db:
+        tables = [r[0] for r in db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'usage%'").fetchall()]
+        rows = [row for t in tables for row in db.execute(f"SELECT * FROM {t}").fetchall()]
+    values = [str(v) for row in rows for v in row]
+    assert hashlib.sha256(b"b1").hexdigest() in values
+    assert not any("b1" == v for v in values)
+
+
+def test_A20_at_most_200_buildings_counted_per_day():
+    at(8)
+    for i in range(201):
+        assert report(f"b{i}", "GENERATOR", ip=many_ip(i)).status_code == 201
+    assert client.get("/stats.json").json()["total_buildings"] == 200
+    assert client.get("/buildings/b200/status").json()["status"] == "GENERATOR"
