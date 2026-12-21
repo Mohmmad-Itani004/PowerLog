@@ -43,14 +43,16 @@ R9  Limits against abuse. There are no accounts, so a client is its IP address: 
     - A building accepts at most 500 reports per day (Beirut).
     Over a limit, POST returns 429 with a message that says which limit was reached and
     when to try again, and nothing is stored; the building page shows that message.
-    At most 50,000 reports are kept per building (that building's oldest are dropped), so
-    one building's reports never remove another building's reports.
+    Limits only refuse new reports; one building's reports never remove another building's.
 
 ## Acceptance criteria
 
-A1  Empty store, POST {EDL} to b1 -> 201, id 1, and GET /buildings/b1/status -> EDL.
-A2  status "SOLAR" -> 422.
-A3  building_id of 80 characters -> 201; building_id of 81 characters -> 422.
+A1  Empty store, at 08:00 POST {EDL} to b1 -> 201, id 1, reported_at
+    "2026-12-10T08:00:00+02:00", and GET /buildings/b1/status -> EDL. The next two reports
+    get ids 2 and 3.
+A2  status "SOLAR" -> 422; status "edl" (lower case) -> 422.
+A3  building_id of 80 characters -> 201; building_id of 81 characters -> 422; building_id
+    "b_1", "b.1" or "b 1" -> 422; empty building_id (POST /buildings//reports) -> 422.
 A4  GET /buildings/nope/status -> 404.
 A5  After EDL at 08:00 and NONE at 10:00: status -> NONE, since 10:00.
 A6  After EDL at 08:00, EDL at 09:00, NONE at 10:00: timeline -> [EDL 08:00, NONE 10:00],
@@ -60,17 +62,20 @@ A8  Reports for b1 and b2 are separate: after EDL for b1 and NONE for b2,
     b1 status -> EDL and b2 status -> NONE.
 A9  On 10/12/2026, after EDL for b1 at 08:00: GET /buildings/b1 -> 200 HTML that shows
     "10/12/2026", EDL as the current status (the large status text, not only a button),
-    "08:00", and has three report buttons (EDL, Generator, No power).
+    "08:00", today's history lists "08:00 EDL", and has three report buttons
+    (EDL, Generator, No power).
 A10 After EDL for b1 at 23:30 yesterday: today GET /buildings/b1/status -> 404 and the
     timeline -> [] (yesterday's reports are deleted at midnight).
 A11 After EDL for b1 at 08:00, the app restarts (new connection to the same database):
     at 09:00 status -> EDL, since 08:00.
 A12 POST {} (status missing) -> 422, and nothing is stored (GET status -> 404).
-A13 After EDL at 08:00 and EDL again at 09:00: at 11:05 the page shows "since 08:00",
+A13 After EDL at 08:00 and EDL again at 09:00: at 10:59 the page does not show "This may be
+    out of date"; at 11:00 it does; at 11:05 the page shows "since 08:00",
     "Last report 2 h 5 min ago (09:00)" and "This may be out of date".
 A14 After 3 reports from b1 and b2 on 09/12/2026 and 1 from b1 on 10/12/2026: on 10/12
-    GET /stats.json -> total_reports 4, total_buildings 2, active_days 2, and GET /stats
-    shows "09/12/2026" but never "b1" or "b2".
+    GET /stats.json -> total_reports 4, total_buildings 2, active_days 2, per_day
+    [{day 2026-12-09, buildings 2, reports 3}, {day 2026-12-10, buildings 1, reports 1}],
+    and GET /stats shows the row 09/12/2026 · 2 · 3 but never "b1" or "b2".
 A15 GET / has inputs for city, street and building name. After EDL for
     "beirut--hamra-street--ghalayini-building", its page has the heading
     "Ghalayini Building" and shows "Hamra Street · Beirut".
@@ -78,7 +83,8 @@ A15 GET / has inputs for city, street and building name. After EDL for
 A16 Client 1.2.3.4 (X-Forwarded-For "1.2.3.4, 10.0.0.1") sends 10 reports for b1 at 08:00
     -> all 201; an 11th at 08:00 -> 429 with a message containing "Too many reports", and
     GET /stats.json -> total_reports 10. Client 5.6.7.8 at 08:00 -> 201. Client 1.2.3.4
-    at 08:01 -> 201.
+    at 08:01 -> 201. A client without X-Forwarded-For is counted by its connection address:
+    at 09:00 it sends 10 reports -> all 201, and an 11th -> 429.
 A17 On 10/12, 500 reports for b1 (from different clients) -> all 201; the 501st -> 429 with
     a message containing "500 reports today". A report for b2 -> 201. On 11/12 a report
     for b1 -> 201.
