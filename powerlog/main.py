@@ -62,7 +62,12 @@ class Report(BaseModel):
 _lock = Lock()
 _db_url = os.environ.get("DATABASE_URL", "sqlite:///powerlog.db")
 _sqlite: sqlite3.Connection | None = None  # one shared connection for SQLite
-_ready = False  # table created?
+_ready = False  # tables created?
+
+# R7: usage counts per day and building. Never cleared at midnight, holds no personal data,
+# and building names are never shown publicly (only counts).
+USAGE_TABLE = ("CREATE TABLE IF NOT EXISTS usage_counts (day TEXT NOT NULL, building_id TEXT NOT NULL, "
+               "reports INTEGER NOT NULL, PRIMARY KEY (day, building_id))")
 
 
 def _is_postgres() -> bool:
@@ -89,6 +94,7 @@ def _db():
                 conn.execute("CREATE TABLE IF NOT EXISTS reports (id SERIAL PRIMARY KEY, "
                              "building_id TEXT NOT NULL, status TEXT NOT NULL, "
                              "reported_at TEXT NOT NULL, day TEXT NOT NULL)")
+                conn.execute(USAGE_TABLE)
                 _ready = True
             yield conn
     else:
@@ -100,6 +106,7 @@ def _db():
             _sqlite.execute("CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                             "building_id TEXT NOT NULL, status TEXT NOT NULL, "
                             "reported_at TEXT NOT NULL, day TEXT NOT NULL)")
+            _sqlite.execute(USAGE_TABLE)
             _ready = True
         yield _sqlite
 
@@ -114,9 +121,11 @@ def reset_store() -> None:
     with _lock, _db() as db:
         if _is_postgres():
             db.execute("TRUNCATE reports RESTART IDENTITY")
+            db.execute("TRUNCATE usage_counts")
         else:
             db.execute("DELETE FROM reports")
             db.execute("DELETE FROM sqlite_sequence WHERE name = 'reports'")
+            db.execute("DELETE FROM usage_counts")
     set_clock(_real_clock)
 
 
@@ -140,6 +149,11 @@ def save_report(building_id: str, status: str) -> Report:
             (building_id, status, iso(t), t.date().isoformat()),
         ).fetchone()
         db.execute(_sql("DELETE FROM reports WHERE id <= ?"), (row[0] - MAX_REPORTS,))
+        db.execute(
+            _sql("INSERT INTO usage_counts (day, building_id, reports) VALUES (?, ?, 1) "
+                 "ON CONFLICT (day, building_id) DO UPDATE SET reports = usage_counts.reports + 1"),
+            (t.date().isoformat(), building_id),
+        )
     return Report(id=row[0], building_id=building_id, status=status, reported_at=t)
 
 
@@ -204,6 +218,50 @@ def get_timeline(building_id: BuildingId) -> list[dict]:
     return [{"status": r.status, "at": iso(r.reported_at)} for r in changes_for(building_id)]
 
 
+def usage_stats() -> dict:
+    """R7: totals and per-day counts of reports and buildings (no names, no personal data)."""
+    with _lock, _db() as db:
+        rows = db.execute(
+            "SELECT day, COUNT(*), SUM(reports) FROM usage_counts GROUP BY day ORDER BY day"
+        ).fetchall()
+        total_buildings = db.execute("SELECT COUNT(DISTINCT building_id) FROM usage_counts").fetchone()[0]
+    per_day = [{"day": d, "buildings": int(b), "reports": int(r)} for d, b, r in rows]
+    return {
+        "total_reports": sum(x["reports"] for x in per_day),
+        "total_buildings": int(total_buildings or 0),
+        "active_days": len(per_day),
+        "per_day": per_day,
+    }
+
+
+@app.get("/stats.json")
+def stats_json() -> dict:
+    """R7: usage counts as JSON."""
+    return usage_stats()
+
+
+@app.get("/stats", response_class=HTMLResponse)
+def stats_page() -> str:
+    """R7: usage counts as a page (evidence of real use, no building names)."""
+    s = usage_stats()
+    rows = "".join(
+        f"<tr><td>{datetime.fromisoformat(x['day']).strftime('%d/%m/%Y')}</td>"
+        f"<td>{x['buildings']}</td><td>{x['reports']}</td></tr>" for x in s["per_day"]
+    ) or '<tr><td colspan="3" class="muted">No reports yet</td></tr>'
+    body = f"""
+  <h1>PowerLog usage</h1>
+  <p class="date">Counted since usage tracking started. Building names are never shown.</p>
+  <div class="card">
+    <div class="status">{s["total_reports"]}</div><div class="muted">reports in total</div>
+    <p><b>{s["total_buildings"]}</b> different buildings &middot; <b>{s["active_days"]}</b> days with reports</p>
+  </div>
+  <div class="card"><b>Per day</b>
+    <table class="stats"><tr><th>Date</th><th>Buildings</th><th>Reports</th></tr>{rows}</table>
+  </div>
+  <p class="muted"><a href="/">Back to PowerLog</a></p>"""
+    return _page("PowerLog - usage", body)
+
+
 # ---------- pages ----------
 PAGE_STYLE = """
   body { font-family: system-ui, sans-serif; margin: 0; padding: 1.2rem; max-width: 34rem;
@@ -226,6 +284,8 @@ PAGE_STYLE = """
   button.NONE { background: #c0262d; }
   ul { padding-left: 1.2rem; margin: .3rem 0 0; } li { margin: .25rem 0; }
   .date { margin: -.6rem 0 1rem; color: #5b6475; }
+  table.stats { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+  table.stats th, table.stats td { text-align: left; padding: .4rem .3rem; border-bottom: 1px solid #e3e6ec; }
   input { font-size: 1.1rem; padding: .8rem; width: 100%; box-sizing: border-box;
           border: 1px solid #c9ced8; border-radius: 10px; margin-bottom: .7rem; }
   a { color: #1f5fbf; }
