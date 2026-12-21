@@ -1,6 +1,6 @@
 # PowerLog - DESIGN (v1)
 
-Design for `SPEC.md` R1-R10. Built with FastAPI; one Python package; reports saved in a database.
+Design for `SPEC.md` R1-R11. Built with FastAPI; one Python package; reports saved in a database.
 
 ## 0. The 4 boxes
 ```
@@ -46,6 +46,7 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
   "since" (R3) and the timeline (R4) are both computed from the changes.
 - **Daily reset:** before every read or write, reports from earlier days (Beirut date) are
   deleted, so history starts fresh at midnight (R4, A10).
+- **Language** (R11): nothing is stored on the server; the choice lives in the `lang` cookie.
 
 ## 2. Screens
 - `/` (home, R8): three boxes, city, street and building name, and a link to the `demo` building.
@@ -67,16 +68,79 @@ student's phone  --->  FastAPI                  Postgres (Neon) online   buildin
   host from the request, path `/buildings/{id}` (the id is already limited to letters,
   digits and "-"). The message has no other user text; the href is HTML-escaped.
 - `/stats` (R7): totals and a per-day table of buildings and reports; never building names.
+- Invalid-code page (422 HTML for `GET /buildings/{bad id}`): title, rule, and a link home whose
+  text is now "Go back and type your city, street and building name".
+
+### Language: English / عربي (R11)
+- **Where it is decided:** `lang_of(request)` returns `"ar"` or `"en"`: `?lang=ar|en` if given,
+  else the `lang` cookie, else English. Any other value is ignored. An HTML response whose
+  request had a valid `?lang` sets cookie `lang` (1 year, SameSite=Lax, path `/`).
+- **Switch:** every HTML page (`/`, `/buildings/{id}`, `/stats`, the 422 page) has a link to the
+  same path with `?lang=` the other language: "عربي" on English pages, "English" on Arabic ones.
+- **Arabic pages:** `<html lang="ar" dir="rtl">`; the list indent uses `padding-inline-start`
+  so it works both ways.
+- **Texts:** all visible texts live in one table `TEXT = {"en": {...}, "ar": {...}}`;
+  `_page()` takes `lang`. Translated: home, building page, stats, error page, tab titles,
+  script messages, the 429 messages (the page's `fetch` sends the cookie, so the 429 detail
+  follows the language), and the WhatsApp message.
+- **Not translated:** user-typed city/street/building names, the code in "Status code: EDL",
+  the JSON API apart from the 429 detail, and the shared link URL (no `lang` in it).
+- **Format:** Western digits, dd/mm/yyyy, "س" / "د" for hours / minutes.
+
+| English | عربي |
+| :--- | :--- |
+| (switch) عربي | English |
+| EDL / Generator / No power | كهرباء الدولة / موتير / ما في كهرباء |
+| PowerLog: know when the power is on | PowerLog: اعرف متى تأتي الكهرباء |
+| Find your building. Everyone in your building should type the same names (English letters or digits). | ابحث عن مبناك. يجب أن يكتب كل سكان المبنى الأسماء نفسها (بأحرف إنجليزية أو أرقام). |
+| City / Street / Building name | المدينة / الشارع / اسم المبنى |
+| e.g. Beirut / e.g. Hamra Street / e.g. Ghalayini Building | مثلاً Beirut / مثلاً Hamra Street / مثلاً Ghalayini Building |
+| Open my building | افتح صفحة مبناي |
+| Or try the demo building. | أو جرّب المبنى التجريبي. |
+| (alert) Please type the city, street and building name using English letters or digits. | الرجاء كتابة المدينة والشارع واسم المبنى بأحرف إنجليزية أو أرقام. |
+| Building b1 | مبنى b1 |
+| Today: | اليوم: |
+| No reports yet today | لا بلاغات بعد اليوم |
+| Status code: EDL · since 08:00 | الرمز: EDL · منذ 08:00 |
+| Last report just now (08:00) | آخر تحديث: الآن (08:00) |
+| Last report 25 min ago | آخر تحديث: قبل 25 د |
+| 2 h 5 min ago | قبل 2 س 5 د |
+| This may be out of date. If you know the power now, tap a button below. | قد تكون هذه المعلومات قديمة. إذا كنت تعرف وضع الكهرباء الآن، اضغط أحد الأزرار أدناه. |
+| Report the power now | شو وضع الكهرباء هلّق؟ |
+| Share on WhatsApp | شارك على واتساب |
+| Is the power on in our building? Live status on PowerLog: | هل الكهرباء موجودة في مبنانا؟ الوضع المباشر على PowerLog: |
+| Today's history (10/12/2026) | سجل اليوم (10/12/2026) |
+| No changes today | لا تغييرات اليوم |
+| History is cleared every night at midnight. | يُمسح السجل كل ليلة عند منتصف الليل. |
+| Change building · refreshes every 30 s | تغيير المبنى · يتحدّث كل 30 ثانية |
+| Can't reach PowerLog. Showing the last known status, which may be out of date. Retrying every 30 s. | تعذّر الاتصال بـ PowerLog. نعرض آخر وضع معروف، وقد يكون قديماً. نعيد المحاولة كل 30 ثانية. |
+| Sending... | جارٍ الإرسال... |
+| Your report was not sent. Try again. | لم يُرسل بلاغك. حاول مجدداً. |
+| Too many reports. Try again later. | بلاغات كثيرة. حاول لاحقاً. |
+| (429 client) Too many reports from your connection (at most 10 per minute). Wait a minute and try again. | بلاغات كثيرة من اتصالك (10 في الدقيقة كحد أقصى). انتظر دقيقة وحاول مجدداً. |
+| (429 building) This building already has 500 reports today, the most allowed. Try again tomorrow. | وصل هذا المبنى إلى 500 بلاغ اليوم، وهو الحد الأقصى. حاول غداً. |
+| PowerLog usage | استخدام PowerLog |
+| Counted since usage tracking started. Building names are never shown. | منذ بدء احتساب الاستخدام. لا تظهر أسماء المباني أبداً. |
+| reports in total | مجموع البلاغات |
+| N different buildings · N days with reports | مبانٍ مختلفة: N · أيام فيها بلاغات: N |
+| Per day | حسب اليوم |
+| Date / Buildings / Reports | التاريخ / المباني / البلاغات |
+| No reports yet | لا بلاغات بعد |
+| Back to PowerLog | العودة إلى PowerLog |
+| That building code is not valid | رمز المبنى هذا غير صالح |
+| Building codes can only use letters, digits and "-" (up to 80 characters). | يمكن أن يحتوي رمز المبنى على أحرف إنجليزية وأرقام و"-" فقط (حتى 80 حرفاً). |
+| Go back and type your city, street and building name | ارجع واكتب المدينة والشارع واسم المبنى |
+| (tab) PowerLog - usage / PowerLog - invalid code | PowerLog - الاستخدام / PowerLog - رمز غير صالح |
 
 ## 3. API / functions
 | Endpoint | Input | Output | Errors |
 | :--- | :--- | :--- | :--- |
-| `POST /buildings/{id}/reports` | `{"status": ...}` | 201 + report (`id`, `building_id`, `status`, `reported_at`) | 422 bad id or status, 429 over a limit (R9) |
+| `POST /buildings/{id}/reports` | `{"status": ...}` | 201 + report (`id`, `building_id`, `status`, `reported_at`) | 422 bad id or status, 429 over a limit (R9; detail in the cookie's language, R11) |
 | `GET /buildings/{id}/status` | - | `{building_id, status, since}` | 404 no reports, 422 bad id |
 | `GET /buildings/{id}/timeline` | - | `[{status, at}, ...]` today's changes, oldest first | 422 bad id |
-| `GET /buildings/{id}` | - | HTML page | 422 bad id (readable HTML page, not JSON) |
-| `GET /` | - | HTML home page (city, street, building name) | - |
-| `GET /stats` | - | HTML usage page | - |
+| `GET /buildings/{id}` | `?lang=ar\|en` (optional) | HTML page | 422 bad id (readable HTML page, not JSON) |
+| `GET /` | `?lang=ar\|en` (optional) | HTML home page (city, street, building name) | - |
+| `GET /stats` | `?lang=ar\|en` (optional) | HTML usage page | - |
 | `GET /stats.json` | - | `{total_reports, total_buildings, active_days, per_day: [{day, buildings, reports}]}` | - |
 
 Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
@@ -85,8 +149,8 @@ Times are ISO 8601 with offset, e.g. `2026-12-10T08:00:00+02:00`.
 
 ## 4. File layout
 ```
-powerlog/main.py      app, store, clock, HTML pages
-tests/test_api.py     one test per acceptance criterion (A1-A21)
+powerlog/main.py      app, store, clock, HTML pages, TEXT table (en / ar)
+tests/test_api.py     one test per acceptance criterion (A1-A24)
 requirements.txt      fastapi, uvicorn, httpx, pytest, tzdata, psycopg[binary]
 pytest.ini            lets tests import the powerlog package
 ```
@@ -104,6 +168,7 @@ pytest.ini            lets tests import the powerlog package
 | R8 | Home page fields city / street / building; `building_title()` for the heading |
 | R9 | `client_ip()`, per-client times in memory, per-building count per day, 429 `TooManyReports` |
 | R10 | `share_link()` on the building page: wa.me link with the page URL |
+| R11 | `lang_of(request)`, `lang` cookie, switch link on every HTML page, `TEXT` table, `_page(..., lang)` with `dir="rtl"` for Arabic |
 
 ## 6. Open questions answered / later
 - Storage (open question 2): first in memory, but Render's free plan erased it whenever the app
