@@ -59,6 +59,12 @@ R11 Every page (home, building, stats, invalid-code page) is in English or Arabi
     API apart from the 429 message. Digits stay western and dates dd/mm/yyyy.
     The invalid-code page asks the user to go back and type the city, street and building
     name.
+R12 The building page shows today's time per status, counted from the first report of the
+    day until now (time before the first report is not counted; a repeated status is not a
+    change). Order EDL, Generator, No power, joined with " · "; a status with no time today
+    is not shown; with no reports today there is no summary. Whole minutes.
+    English: "EDL 6h 20m · Generator 3h 10m · No power 1h 05m" (minutes always 2 digits).
+    Arabic: "كهرباء الدولة 6س 20د · موتير 3س 10د · ما في كهرباء 1س 5د".
 
 ## Acceptance criteria
 
@@ -128,6 +134,11 @@ A24 In Arabic (cookie lang=ar): after EDL at 08:00 and EDL again at 09:00, at 11
     building page shows "آخر تحديث: قبل 2 س 5 د (09:00)" and "قد تكون هذه المعلومات قديمة".
     The 11th report from one client in a minute -> 429 with the message
     "بلاغات كثيرة من اتصالك (10 في الدقيقة كحد أقصى). انتظر دقيقة وحاول مجدداً."
+A25 On 10/12, with no reports, GET /buildings/b1 shows no summary. After EDL at 08:00, EDL
+    again at 10:00, GENERATOR at 14:20 and NONE at 17:30: at 18:35 GET /buildings/b1 shows
+    "EDL 6h 20m · Generator 3h 10m · No power 1h 05m", and GET /buildings/b1?lang=ar
+    shows "كهرباء الدولة 6س 20د · موتير 3س 10د · ما في كهرباء 1س 5د". At 08:45 the
+    same day after only the EDL at 08:00, it shows "EDL 0h 45m" and no other status.
 
 ## Not in version 1
 Outage prediction, notifications, user accounts, multiple buildings per user,
