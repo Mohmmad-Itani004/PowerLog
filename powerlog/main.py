@@ -1,6 +1,6 @@
 """PowerLog: share your building's power status (EDL / GENERATOR / NONE).
 
-Implements SPEC.md R1-R12 following DESIGN.md. Reports are saved in a database:
+Implements SPEC.md R1-R13 following DESIGN.md. Reports are saved in a database:
 Postgres (Neon) when the DATABASE_URL environment variable is set, otherwise a local
 SQLite file. The tests use an in-memory SQLite database.
 """
@@ -68,6 +68,7 @@ TEXT = {
         "no_changes": "No changes today",
         "history_cleared": "History is cleared every night at midnight.",
         "change_building": "Change building", "refreshes": "refreshes every 30 s",
+        "power_changed": "⚡ Power changed: {from} → {to}",
         "offline": "Can't reach PowerLog. Showing the last known status, which may be out of date. "
                    "Retrying every 30 s.",
         "sending": "Sending...",
@@ -115,6 +116,7 @@ TEXT = {
         "no_changes": "لا تغييرات اليوم",
         "history_cleared": "يُمسح السجل كل ليلة عند منتصف الليل.",
         "change_building": "تغيير المبنى", "refreshes": "يتحدّث كل 30 ثانية",
+        "power_changed": "⚡ تغيّرت الكهرباء: {from} ← {to}",
         "offline": "تعذّر الاتصال بـ PowerLog. نعرض آخر وضع معروف، وقد يكون قديماً. نعيد المحاولة كل 30 ثانية.",
         "sending": "جارٍ الإرسال...",
         "not_sent": "لم يُرسل بلاغك. حاول مجدداً.",
@@ -519,6 +521,12 @@ PAGE_STYLE = """
   .date { margin: -.6rem 0 1rem; color: #5b6475; }
   .where { margin: -.6rem 0 .9rem; color: #1d2330; font-weight: 600; }
   .lang { text-align: end; margin: 0 0 .6rem; font-weight: 600; }
+  /* From user feedback "لا يوجد لغة عربية": the switch is a clear button, not a small link. */
+  a.lang-btn { display: inline-block; padding: .5rem 1rem; border-radius: 999px; background: #1f5fbf;
+               color: #fff; text-decoration: none; font-size: 1.05rem; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  a.lang-btn::before { content: "\\1F310\\00A0"; }  /* a globe icon before the text */
+  .changed { background: #1f5fbf; color: #fff; padding: .9rem 1rem; border-radius: 12px;
+             margin-bottom: 1rem; font-weight: 700; font-size: 1.15rem; }
   label { display: block; font-weight: 600; margin: .2rem 0 .3rem; }
   table.stats { width: 100%; border-collapse: collapse; margin-top: .5rem; }
   table.stats th, table.stats td { text-align: start; padding: .4rem .3rem; border-bottom: 1px solid #e3e6ec; }
@@ -558,7 +566,7 @@ def _page(title: str, body: str, lang: str = "en", path: str = "/") -> str:
   <style>{PAGE_STYLE}</style>
 </head>
 <body>
-<p class="lang"><a href="{switch}" lang="{other}">{t["switch"]}</a></p>
+<p class="lang"><a class="lang-btn" href="{switch}" lang="{other}">{t["switch"]}</a></p>
 {body}
 </body>
 </html>"""
@@ -652,6 +660,11 @@ def _js(text: str) -> str:
     return json.dumps(text).replace("</", "<\\/")
 
 
+def _js_obj(value: dict) -> str:
+    """A dict as a JavaScript object literal (safe inside <script>)."""
+    return json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
+
+
 @app.get("/buildings/{building_id}", response_class=HTMLResponse)
 def building_page(building_id: BuildingId, request: Request) -> HTMLResponse:
     """R5: phone page with today's date, current status, since, today's history and 3 report buttons.
@@ -687,12 +700,14 @@ def building_page(building_id: BuildingId, request: Request) -> HTMLResponse:
         for code, label in labels.items()
     )
     url = escape(page_url(request, building_id))  # R10: Copy link and Share…
+    current = changes[-1].status if changes else ""  # R13: compared with the last status seen
     body = f"""
   <div id="offline" class="offline" hidden>{t["offline"]}</div>
+  <div id="changed" class="changed" role="alert" hidden></div>
   <h1>{title}</h1>
   {f'<p class="where">{where}</p>' if where else ""}
   <p class="date">{t["today"]} <b>{today}</b></p>
-  <div class="card">{status_html}</div>
+  <div class="card" id="now" data-status="{current}">{status_html}</div>
   <div class="card">
     <p><b>{t["report_now"]}</b></p>
     <div class="buttons">{buttons}</div>
@@ -711,6 +726,22 @@ def building_page(building_id: BuildingId, request: Request) -> HTMLResponse:
     <p class="muted">{t["history_cleared"]}</p></div>
   <p class="muted"><a href="/">{t["change_building"]}</a> &middot; {t["refreshes"]}</p>
   <script>
+    // R13 (from user feedback): if the status changed since this tab last saw it, show an alert,
+    // vibrate the phone where supported, and put a lightning sign in the tab title.
+    const seenKey = "powerlog-seen:" + location.pathname;
+    const current = document.getElementById("now").dataset.status;
+    let seen = null;
+    try {{ seen = sessionStorage.getItem(seenKey); }} catch (e) {{}}
+    if (seen && current && seen !== current) {{
+      const labels = {_js_obj(labels)};
+      const alertBox = document.getElementById("changed");
+      alertBox.textContent = {_js(t["power_changed"])}
+        .replace("{{from}}", labels[seen] || seen).replace("{{to}}", labels[current] || current);
+      alertBox.hidden = false;
+      if (navigator.vibrate) {{ navigator.vibrate([200, 100, 200]); }}
+      document.title = "⚡ " + document.title;
+    }}
+    try {{ if (current) {{ sessionStorage.setItem(seenKey, current); }} }} catch (e) {{}}
     document.querySelectorAll("button[data-status]").forEach(function (btn) {{
       btn.addEventListener("click", async function () {{
         document.getElementById("msg").textContent = {_js(t["sending"])};
@@ -720,7 +751,11 @@ def building_page(building_id: BuildingId, request: Request) -> HTMLResponse:
             headers: {{"Content-Type": "application/json"}},
             body: JSON.stringify({{status: btn.dataset.status}})
           }});
-          if (r.ok) {{ location.reload(); return; }}
+          if (r.ok) {{
+            try {{ sessionStorage.setItem(seenKey, btn.dataset.status); }} catch (e) {{}}  // own report: no alert (R13)
+            location.reload();
+            return;
+          }}
           if (r.status === 429) {{  // R9: a limit was reached; show the server's message
             const data = await r.json().catch(function () {{ return {{}}; }});
             document.getElementById("msg").textContent = data.detail || {_js(t["too_many"])};
