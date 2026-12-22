@@ -1,6 +1,6 @@
 # PowerLog - DESIGN (v1)
 
-Design for `SPEC.md` R1-R12. Built with FastAPI; one Python package; reports saved in a database.
+Design for `SPEC.md` R1-R13. Built with FastAPI; one Python package; reports saved in a database.
 
 ## 0. The 4 boxes
 ```
@@ -177,7 +177,7 @@ from the R11 `TEXT` labels and formats. HTML page only; no API change.
 ## 4. File layout
 ```
 powerlog/main.py      app, store, clock, HTML pages, TEXT table (en / ar), hours_today
-tests/test_api.py     one test per acceptance criterion (A1-A25)
+tests/test_api.py     one test per acceptance criterion (A1-A26)
 requirements.txt      fastapi, uvicorn, httpx, pytest, tzdata, psycopg[binary]
 pytest.ini            lets tests import the powerlog package
 ```
@@ -195,8 +195,9 @@ pytest.ini            lets tests import the powerlog package
 | R8 | Home page fields city / street / building; `building_title()` for the heading |
 | R9 | `client_ip()`, per-client times in memory, per-building count per day, 429 `TooManyReports` |
 | R10 | `page_url()` + `share_link()` on the building page: wa.me link, Copy link (clipboard, fallback box) and Share… (navigator.share, hidden by default) |
-| R11 | `lang_of(request)`, `lang` cookie, switch link on every HTML page, `TEXT` table, `_page(..., lang)` with `dir="rtl"` for Arabic |
+| R11 | `lang_of(request)`, `lang` cookie, switch button (`a.lang-btn`, globe icon) on every HTML page, `TEXT` table, `_page(..., lang)` with `dir="rtl"` for Arabic |
 | R12 | `hours_today(changes, now())` + formatter with `TEXT` labels; one line in the building page's status card |
+| R13 | Status card carries `data-status`; a hidden `#changed` alert box; the page script compares it with `sessionStorage` (per tab and building) on every load, shows "⚡ Power changed", vibrates and prefixes the title; own reports update `sessionStorage` first so they raise no alert |
 
 ## 6. Open questions answered / later
 - Storage (open question 2): first in memory, but Render's free plan erased it whenever the app
