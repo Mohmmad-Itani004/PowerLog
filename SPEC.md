@@ -65,13 +65,21 @@ R11 Every page (home, building, stats, invalid-code page) is in English or Arabi
     names the users typed, the status code (EDL, GENERATOR, NONE), PowerLog, and the JSON
     API apart from the 429 message. Digits stay western and dates dd/mm/yyyy.
     The invalid-code page asks the user to go back and type the city, street and building
-    name.
+    name. The switch is a clearly visible button (class "lang-btn", with a globe icon), not a
+    small link: a real user wrote "لا يوجد لغة عربية" because they missed the small link.
 R12 The building page shows today's time per status, counted from the first report of the
     day until now (time before the first report is not counted; a repeated status is not a
     change). Order EDL, Generator, No power, joined with " · "; a status with no time today
     is not shown; with no reports today there is no summary. Whole minutes.
     English: "EDL 6h 20m · Generator 3h 10m · No power 1h 05m" (minutes always 2 digits).
     Arabic: "كهرباء الدولة 6س 20د · موتير 3س 10د · ما في كهرباء 1س 5د".
+R13 From user feedback ("Notification when switching between EDL and Motor"): while a
+    building page is open, if the status changed since this browser tab last saw it, the
+    page shows an alert "⚡ Power changed: <old> → <new>" (Arabic: "⚡ تغيّرت الكهرباء:
+    <old> ← <new>"), vibrates the phone where supported, and puts "⚡" before the tab title.
+    A report the user sent from this tab does not trigger the alert. The page carries the
+    current status in data-status on the status card and the alert box hidden by default.
+    This is not a push notification: the page must be open.
 
 ## Acceptance criteria
 
@@ -140,7 +148,7 @@ A23 With ?lang=ar, GET /, /buildings/b1, /stats and /buildings/b_1 (invalid code
     except the words PowerLog, EDL, English and the building code b1. The invalid-code page
     says "ارجع واكتب المدينة والشارع واسم المبنى". With ?lang=en each page has a link
     "عربي", and the invalid-code page says "Go back and type your city, street and
-    building name".
+    building name". Each page's switch has class "lang-btn".
 A24 In Arabic (cookie lang=ar): after EDL at 08:00 and EDL again at 09:00, at 11:05 the
     building page shows "آخر تحديث: قبل 2 س 5 د (09:00)" and "قد تكون هذه المعلومات قديمة".
     The 11th report from one client in a minute -> 429 with the message
@@ -150,9 +158,14 @@ A25 On 10/12, with no reports, GET /buildings/b1 shows no summary. After EDL at 
     "EDL 6h 20m · Generator 3h 10m · No power 1h 05m", and GET /buildings/b1?lang=ar
     shows "كهرباء الدولة 6س 20د · موتير 3س 10د · ما في كهرباء 1س 5د". At 08:45 the
     same day after only the EDL at 08:00, it shows "EDL 0h 45m" and no other status.
+A26 After GENERATOR for b1 at 08:00, GET /buildings/b1 has data-status="GENERATOR" on the
+    status card, a hidden alert box, the English alert text "⚡ Power changed: {from} → {to}"
+    and the status labels in its script; with ?lang=ar the Arabic text "⚡ تغيّرت الكهرباء:
+    {from} ← {to}" and the Arabic labels. A building with no reports today has data-status="".
 
 ## Not in version 1
-Outage prediction, notifications, user accounts, multiple buildings per user,
+Outage prediction, push notifications (only the in-page alert of R13), user accounts,
+multiple buildings per user,
 smart-meter hardware.
 
 ## Open questions - answered in DESIGN.md
