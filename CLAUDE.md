@@ -9,7 +9,7 @@ a student reports EDL / GENERATOR / NONE for their building with one tap, and
 everyone in that building sees the current status, when it last changed, and
 today's timeline.
 
-- `SPEC.md`: the requirements (R1-R12) and acceptance criteria (A1-A25). Source of truth.
+- `SPEC.md`: the requirements (R1-R13) and acceptance criteria (A1-A26). Source of truth.
 - `DESIGN.md`: data model, screens, API and file layout (the architect's output).
 - `powerlog/main.py`: the FastAPI app. `tests/test_api.py`: one test per criterion.
 - `.claude/agents/`: the one-page pitch (`pitch.pdf`) and the three agents: architect
@@ -26,7 +26,7 @@ Live on Render (free plan): https://powerlog-8rcm.onrender.com, redeployed on ev
 python -m venv .venv
 .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m pytest -q                 # 25 passed
+python -m pytest -q                 # 26 passed
 uvicorn powerlog.main:app --reload  # http://127.0.0.1:8000
 ```
 

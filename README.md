@@ -30,7 +30,7 @@ and tap EDL / Generator / No power. Usage counts (no names): `/stats`.
 python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m pytest -q                 # 25 tests, one per acceptance criterion (A1-A25)
+python -m pytest -q                 # 26 tests, one per acceptance criterion (A1-A26)
 uvicorn powerlog.main:app --reload  # then open http://127.0.0.1:8000
 ```
 
@@ -45,15 +45,15 @@ New -> Web Service -> connect this repo, then:
 ## Repository
 | Path | What it is |
 | :--- | :--- |
-| `SPEC.md` | Requirements (R1-R12) and acceptance criteria (A1-A25) |
+| `SPEC.md` | Requirements (R1-R13) and acceptance criteria (A1-A26) |
 | `DESIGN.md` | Data model, screens, API, file layout |
 | `powerlog/main.py` | The app (FastAPI) |
 | `CLAUDE.md` | Instructions for Claude Code |
 | `.claude/agents/` | The 4 Milestone 1 deliverables: `pitch.pdf` and the architect, tester and reviewer agents |
-| `tests/` | `test_api.py`: one test per acceptance criterion (A1-A25) |
+| `tests/` | `test_api.py`: one test per acceptance criterion (A1-A26) |
 | `AI_USE.md` | AI usage log |
 
 ## Status
 - Milestone 1: pitch, SPEC draft, CLAUDE.md, AI_USE.md and 3 agent drafts.
 - Milestone 2 (Live v1): working app, 13 acceptance tests, deployed on Render.
-- Milestone 3: reviewer/tester/architect agents used, abuse limits, usage counter, city/street/building, WhatsApp share, Arabic/English, hours per status; 25 acceptance tests.
+- Milestone 3: reviewer/tester/architect agents used, abuse limits, usage counter, city/street/building, WhatsApp share, Arabic/English, hours per status, and 2 changes from real user feedback (clear Arabic button, power-changed alert); 26 acceptance tests.
