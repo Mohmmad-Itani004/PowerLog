@@ -4,6 +4,7 @@ Expected values are copied from SPEC.md, never from the code.
 The clock is fixed so that "08:00 today" is 2026-12-10 08:00 Beirut time.
 """
 import hashlib
+import json
 import re
 from datetime import datetime
 from html import unescape
@@ -342,6 +343,7 @@ def test_A23_every_page_has_the_switch_and_arabic_text():
     for path in pages:
         html = client.get(path + "?lang=en").text
         assert re.search(r"<a [^>]*>عربي</a>", html), path
+        assert 'class="lang-btn"' in html, path  # clear button, from user feedback
     assert "Go back and type your city, street and building name" in client.get("/buildings/b_1?lang=en").text
 
 
@@ -381,3 +383,18 @@ def test_A25_todays_hours_per_status():
     assert "EDL 6h 20m · Generator 3h 10m · No power 1h 05m" in visible_text(client.get("/buildings/b1").text)
     assert ("كهرباء الدولة 6س 20د · موتير 3س 10د · ما في كهرباء 1س 5د"
             in visible_text(client.get("/buildings/b1?lang=ar").text))
+
+
+def test_A26_alert_when_the_status_changed():
+    at(8)
+    report("b1", "GENERATOR")
+    html = client.get("/buildings/b1").text
+    assert 'data-status="GENERATOR"' in html
+    assert '<div id="changed" class="changed" role="alert" hidden></div>' in html
+    assert json.dumps("⚡ Power changed: {from} → {to}") in html
+    assert '"GENERATOR": "Generator"' in html
+    html = client.get("/buildings/b1?lang=ar").text
+    assert json.dumps("⚡ تغيّرت الكهرباء: {from} ← {to}") in html
+    assert '"GENERATOR": "موتير"' in html
+    client.cookies.clear()
+    assert 'id="now" data-status=""' in client.get("/buildings/b9").text
