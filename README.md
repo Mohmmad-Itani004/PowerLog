@@ -57,3 +57,8 @@ New -> Web Service -> connect this repo, then:
 - Milestone 1: pitch, SPEC draft, CLAUDE.md, AI_USE.md and 3 agent drafts.
 - Milestone 2 (Live v1): working app, 13 acceptance tests, deployed on Render.
 - Milestone 3: reviewer/tester/architect agents used, abuse limits, usage counter, city/street/building, WhatsApp share, Arabic/English, hours per status, and 2 changes from real user feedback (clear Arabic button, power-changed alert); 26 acceptance tests.
+
+## Known limitation
+The power-changed alert (R13) only works while the building page is open: the page checks every 30 seconds, and the phone stops the script when the tab is closed. Vibration works on Android only. Real push notifications are future work. Found by Hussein Haydar during team testing.
+
+
